@@ -46,7 +46,8 @@ export class MemoryStorage {
 
 export class SessionStore {
   constructor(storage = null) {
-    this.storage = storage || (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : new MemoryStorage());
+    this.storage =
+      storage || (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : new MemoryStorage());
     this.state = this._load();
   }
 
@@ -302,16 +303,7 @@ export class SessionStore {
     return false;
   }
 
-  movePlayerTo(
-    toLocId,
-    {
-      reason = 'direct_move',
-      dir = null,
-      cost = null,
-      uid = null,
-      label = '',
-    } = {}
-  ) {
+  movePlayerTo(toLocId, { reason = 'direct_move', dir = null, cost = null, uid = null, label = '' } = {}) {
     const s = this.getActiveSession();
     const p = this.getActivePlayer(s);
     if (!s || !p) return null;
@@ -321,6 +313,7 @@ export class SessionStore {
 
     const fromId = p.currentLocation;
     p.currentLocation = toId;
+    const previousVisitAt = this.state.globalAtlas.visitedLocations[toId]?.lastVisitedAt;
     const wasNewInSession = this._markVisited(s, toId);
 
     let addedDepartEdge = null;
@@ -364,6 +357,8 @@ export class SessionStore {
       uid,
       label,
       wasNewInSession,
+      previousVisitAt,
+      visitAt: this.state.globalAtlas.visitedLocations[toId].lastVisitedAt,
       addedDepartEdge,
       addedGlobalDepartEdge,
       addedJumpEdge,
@@ -541,6 +536,17 @@ export class SessionStore {
     if (!p.cardBoosts) p.cardBoosts = {};
     const k = String(Number(cardId));
     const next = Math.max(0, Math.min(10, (p.cardBoosts[k] || 0) + Number(delta)));
+    const prevVal = p.cardBoosts[k] || 0;
+    if (next === prevVal) return next;
+    s.timeline.push({
+      type: 'boost',
+      id: makeId('ev'),
+      ts: Date.now(),
+      playerId: p.id,
+      playerName: p.name,
+      cardId: k,
+      prevVal,
+    });
     if (next === 0) delete p.cardBoosts[k];
     else p.cardBoosts[k] = next;
     s.updatedAt = Date.now();
@@ -571,6 +577,8 @@ export class SessionStore {
       if (g) {
         g.visitCount = Math.max(0, g.visitCount - 1);
         if (g.visitCount === 0) delete this.state.globalAtlas.visitedLocations[last.toLocId];
+        else if (last.previousVisitAt != null && g.lastVisitedAt === last.visitAt)
+          g.lastVisitedAt = last.previousVisitAt;
       }
       if (last.addedDepartEdge) {
         const k = `${last.addedDepartEdge.from}:${last.addedDepartEdge.dir}:${last.addedDepartEdge.to}`;
@@ -579,7 +587,7 @@ export class SessionStore {
       if (last.addedGlobalDepartEdge) {
         const k = `${last.addedGlobalDepartEdge.from}:${last.addedGlobalDepartEdge.dir}:${last.addedGlobalDepartEdge.to}`;
         this.state.globalAtlas.discoveredDepartEdges = this.state.globalAtlas.discoveredDepartEdges.filter(
-          (e) => `${e.from}:${e.dir}:${e.to}` !== k
+          (e) => `${e.from}:${e.dir}:${e.to}` !== k,
         );
       }
       if (last.addedJumpEdge) {
@@ -589,7 +597,7 @@ export class SessionStore {
       if (last.addedGlobalJumpEdge) {
         const k = `${last.addedGlobalJumpEdge.from}:${last.addedGlobalJumpEdge.to}:${last.addedGlobalJumpEdge.uid || ''}`;
         this.state.globalAtlas.storyJumpEdges = this.state.globalAtlas.storyJumpEdges.filter(
-          (e) => `${e.from}:${e.to}:${e.uid || ''}` !== k
+          (e) => `${e.from}:${e.to}:${e.uid || ''}` !== k,
         );
       }
     } else if (last.type === 'story') {
@@ -608,6 +616,9 @@ export class SessionStore {
           }
         }
       }
+    } else if (last.type === 'boost' && p) {
+      if (last.prevVal) p.cardBoosts[last.cardId] = last.prevVal;
+      else delete p.cardBoosts[last.cardId];
     } else if (last.type === 'tracker' && p) {
       p.trackers[last.stat] = last.prevVal;
     } else if (last.type === 'card' && p) {
@@ -618,6 +629,22 @@ export class SessionStore {
       }
     }
 
+    // Other sessions may independently have learned the same transition
+    // or region, even if the event being undone was first globally.
+    if (last.type === 'story' || last.addedDepartEdge || last.addedJumpEdge) {
+      const atlas = this.state.globalAtlas;
+      atlas.revealedRegions = {};
+      atlas.discoveredDepartEdges = [];
+      atlas.storyJumpEdges = [];
+      for (const game of this.state.sessions) {
+        Object.assign(atlas.revealedRegions, game.revealedRegions);
+        for (const e of game.discoveredDepartEdges)
+          this._addUniqueEdge(atlas.discoveredDepartEdges, e, (t) => [t.from, t.dir, t.to].join(':'));
+        for (const e of game.storyJumpEdges)
+          this._addUniqueEdge(atlas.storyJumpEdges, e, (t) => [t.from, t.to, t.uid].join(':'));
+      }
+      for (const [id, g] of Object.entries(atlas.visitedLocations)) g.region = atlas.revealedRegions[id] || null;
+    }
     s.updatedAt = Date.now();
     this._save();
     return last;

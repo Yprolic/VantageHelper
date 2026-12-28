@@ -1,44 +1,78 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
-  <title>万境奇旅 Solo 辅助台（纯逻辑原型）</title>
-  <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/ui/wireframe.css" />
-</head>
-<body>
-  <header id="topbar">
-    <div class="row wrap gap-sm between">
-      <div class="row wrap gap-sm align-center">
-        <strong>万境奇旅 辅助台</strong>
-        <span id="session-badge" class="tag">加载中...</span>
-        <span id="timer-display" class="mono">00:00:00</span>
-        <button id="btn-timer-toggle" type="button">暂停</button>
-        <button id="btn-undo" type="button" title="撤销最近一步移动或查书记录">撤销上一步</button>
+<!doctype html>
+<html lang="zh-CN" data-theme="warm">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>万境奇旅 · VANTAGE</title>
+    <link rel="stylesheet" href="/ui/atlas.css" />
+  </head>
+  <body>
+    <main id="map">
+      <canvas id="terrain"></canvas
+      ><canvas id="chart" aria-label="探索地图 · 拖动平移，滚轮缩放，点击节点"></canvas>
+      <div id="halo" hidden></div>
+      <div id="paper"></div>
+      <header>
+        <strong
+          ><svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M17 6 14 14 7 18 10 10Z" />
+            <circle cx="12" cy="12" r="1" /></svg
+          >万境奇旅 <small>· VANTAGE</small></strong
+        >
+        <div id="finder">
+          <input id="search" placeholder="⌘K　搜索编号 / 大区 / 便签" autocomplete="off" />
+          <div id="results" hidden></div>
+        </div>
+        <div class="seg" id="mode">
+          <button data-mode="session">仅本局</button><button data-mode="global">跨局叠加</button>
+        </div>
+        <div class="seg" id="themes">
+          <button data-theme="warm">暖</button><button data-theme="light">亮</button
+          ><button data-theme="dark">暗</button>
+        </div>
+      </header>
+      <div id="blank" hidden>
+        <span>✧</span>
+        <h2>从这里启程</h2>
+        在故事书中登记着陆地点，绘制第一段旅程。
+        <p><button data-do="start">打开开局指引　→</button></p>
       </div>
-      <div class="row wrap gap-sm align-center">
-        <span id="player-select-wrap"></span>
-        <span id="trackers-bar" class="row gap-xs align-center"></span>
-        <button id="btn-new-session" type="button">+ 新对局</button>
+      <div id="controls">
+        <div id="layers"></div>
+        <svg id="rose" viewBox="-44 -53 88 98"></svg>
+        <div class="seg">
+          <button data-do="minus" aria-label="缩小">−</button><button id="zoom" data-do="overview"></button
+          ><button data-do="plus" aria-label="放大">＋</button>
+        </div>
+        <button id="home" data-do="home" aria-label="当前位置">⌖</button>
       </div>
-    </div>
-    <nav id="tabs" class="row wrap gap-xs" role="tablist">
-      <button type="button" data-tab="play" class="tab-btn active">1. 地点与查书</button>
-      <button type="button" data-tab="cards" class="tab-btn">2. 网格与卡牌</button>
-      <button type="button" data-tab="map" class="tab-btn">3. 拓扑地图</button>
-      <button type="button" data-tab="sessions" class="tab-btn">4. 对局与复盘</button>
-    </nav>
-  </header>
-
-  <main id="app-root">
-    <p>正在加载结构化数据（7,130 条故事书 / 1,713 张卡牌）...</p>
-  </main>
-
-  <dialog id="modal-dialog">
-    <div id="modal-content"></div>
-  </dialog>
-
-  <script type="module" src="/ui/app.js"></script>
-</body>
+      <div id="card-shade" hidden></div>
+      <div id="corner">
+        <div id="route" hidden></div>
+        <div id="location-card" hidden role="region" aria-label="地点原图">
+          <div class="location-art"></div>
+          <div class="card-tools">
+            <b class="card-number"></b>
+            <span>点卡片外或按 Esc 收至左下角</span>
+            <button data-card="close">收起</button>
+            <button data-card="expand" aria-label="居中查看当前地点">⤢</button>
+            <button data-card="toggle" aria-label="折叠地点小窗">▾</button>
+          </div>
+        </div>
+      </div>
+      <div id="popup" hidden></div>
+    </main>
+    <aside>
+      <nav>
+        <button data-tab="log">日志</button><button data-tab="book">故事书</button
+        ><button data-tab="session">对局</button>
+      </nav>
+      <article></article>
+      <footer></footer>
+    </aside>
+    <dialog></dialog>
+    <div id="toast" hidden role="status"></div>
+    <script type="module" src="/ui/app.js"></script>
+  </body>
 </html>

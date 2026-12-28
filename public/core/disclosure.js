@@ -55,7 +55,7 @@ const SPOILER_HEADING_RE = /(?:获得|前往|失去|：|。)/;
 
 function safeHeadingForStage(entry) {
   if (entry.book === 'secrets') {
-    return `秘密之书 #${entry.entry}（高剧透条目，点击确认展开）`;
+    return `秘密之书（点击确认展开）`;
   }
   const h = (entry.heading || '').trim();
   if (!h) return `条目 ${entry.entry}`;
@@ -105,10 +105,10 @@ export class DisclosureController {
    * Open ALL available storybooks for a non-location card (fixes 271 multi-book cards).
    * Always stops at L1_BRANCH so player explicitly picks which book/action (or secret) to read.
    */
-  openCardActions(cardId, { contextLocId = null } = {}) {
+  openCardActions(cardId, { contextLocId = null, excludeSecrets = false } = {}) {
     const card = this.dataStore.getCard(cardId);
-    const entries = this.dataStore.lookupCardEntries(cardId);
-    this._lastOpenArgs = { mode: 'card', cardId, contextLocId };
+    const entries = this.dataStore.lookupCardEntries(cardId).filter((e) => !excludeSecrets || !e.isSecret);
+    this._lastOpenArgs = { mode: 'card', cardId, contextLocId, excludeSecrets };
 
     if (entries.length === 0) {
       this.state = {
@@ -136,10 +136,10 @@ export class DisclosureController {
       // Spoiler-safe: for cards, show book label + printed verb (never secret answer or text!)
       heading:
         e.book === 'secrets'
-          ? `秘密之书 #${e.entry}（高剧透 · 结局/谜底）`
+          ? `秘密之书（点击确认展开）`
           : e.printedVerb
             ? `${e.printedVerb}（${BOOK_LABELS[e.book] || e.book}）`
-            : `${BOOK_LABELS[e.book] || e.book} #${e.entry}${e.heading ? ` · ${e.heading.slice(0, 24)}` : ''}`,
+            : `${BOOK_LABELS[e.book] || e.book} #${e.entry}`,
       hasCost: e.cost !== null && e.cost !== undefined && String(e.cost).trim() !== '',
     }));
 
@@ -201,11 +201,13 @@ export class DisclosureController {
     }
 
     // Filter depart entries by exact compass token + related diagonals (never `endsWith`!)
-    if (preferredDirection && entries.length > 1) {
+    if (preferredDirection) {
       const matched = entries.filter((e) => matchesCompassDirection(e.direction, preferredDirection));
-      if (matched.length > 0) {
-        entries = matched;
+      if (!matched.length) {
+        this.state = { ...this._emptyState(), error: '未找到对应方向，请核对原书。' };
+        return this.state;
       }
+      entries = matched;
     }
 
     const ruleWarning =
@@ -238,7 +240,7 @@ export class DisclosureController {
       candidates,
     };
 
-    if (entries.length > 1 || book === 'secrets' || ruleWarning) {
+    if (entries.length > 1 || book === 'secrets' || source === 'depart_star' || ruleWarning) {
       this.state = {
         ...base,
         stage: 'L1_BRANCH',
@@ -277,18 +279,19 @@ export class DisclosureController {
     if (this._lastOpenArgs.mode === 'card') {
       return this.openCardActions(this._lastOpenArgs.cardId, {
         contextLocId: this._lastOpenArgs.contextLocId,
+        excludeSecrets: this._lastOpenArgs.excludeSecrets,
       });
     }
     return this.open(this._lastOpenArgs.args);
   }
 
   selectBranch(uid) {
-    if (this.state.stage !== 'L1_BRANCH') return this.state;
+    if (this.state.stage !== 'L1_BRANCH' || !this.state.candidates.some((c) => c.uid === uid)) return this.state;
     const entry = this.dataStore.getEntry(uid);
     if (!entry) return this.state;
 
     const hasCost = entry.cost !== null && entry.cost !== undefined && String(entry.cost).trim() !== '';
-    if (hasCost) {
+    if (hasCost || this.state.source === 'depart_star') {
       this.state = {
         ...this.state,
         book: entry.book,

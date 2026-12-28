@@ -1,0 +1,10 @@
+{
+  "name": "vantage",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "layout": "python3 scripts/build_planet_layout.py"
+  }
+}

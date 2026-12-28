@@ -1,14 +1,3 @@
-/**
- * Fog-of-War Topological Map & Cross-Session Global Atlas Engine (v2).
- *
- * Fixes in v2:
- * - Zero-collision multi-component layout: each connected component is laid out in local coords first,
- *   then translated by `prevMaxX - curMinX + 3` so westward branches NEVER collide with earlier components!
- * - Spoiler-safe region display: only shows region letter if revealed via Look book or global revealedRegions.
- * - Smart Shortest Path: excludes one-time `story_jump` edges by default (`includeJumps = false`),
- *   tags edges with `isOneWay` & `isVariableCost` so directionally-challenged players see exact warnings!
- */
-
 import { formatLocNumber, DIR_TO_SHORT } from './dataStore.js';
 
 function parseEdgeCost(rawCost) {
@@ -25,21 +14,6 @@ function parseEdgeCost(rawCost) {
   }
   return { cost: num, isVariableCost: false };
 }
-
-const DIR_VECTORS = {
-  north: [0, -1],
-  east: [1, 0],
-  south: [0, 1],
-  west: [-1, 0],
-  N: [0, -1],
-  E: [1, 0],
-  S: [0, 1],
-  W: [-1, 0],
-  NE: [1, -1],
-  NW: [-1, -1],
-  SE: [1, 1],
-  SW: [-1, 1],
-};
 
 export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session') {
   const isGlobal = mode === 'global';
@@ -82,7 +56,10 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
       return existing;
     }
     const gInfo = typeof id === 'number' ? globalAtlas?.visitedLocations?.[id] : null;
-    const ann = typeof id === 'number' ? globalAtlas?.nodeNotes?.[String(id)] || { tags: [], note: '' } : { tags: [], note: '' };
+    const ann =
+      visitedSet.has(id) && typeof id === 'number'
+        ? globalAtlas?.nodeNotes?.[String(id)] || { tags: [], note: '' }
+        : { tags: [], note: '' };
     const usedActions = typeof id === 'number' ? session?.usedLocationActions?.[id] || [] : [];
     const playersHere = typeof id === 'number' ? currentLocsByPlayer.get(id) || [] : [];
 
@@ -90,7 +67,7 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
     const revealedRegion =
       typeof id === 'number'
         ? session?.revealedRegions?.[String(id)] ||
-          (isGlobal ? globalAtlas?.revealedRegions?.[String(id)] || gInfo?.region || null : null)
+          (isGlobal ? globalAtlas?.revealedRegions?.[String(id)] || null : null)
         : null;
 
     const node = {
@@ -99,8 +76,9 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
       number: typeof id === 'number' ? formatLocNumber(id) : String(id),
       status: playersHere.length > 0 ? 'current' : status,
       playersHere,
-      region: revealedRegion,
-      visitCount: gInfo?.visitCount || (visitedSet.has(id) ? 1 : 0),
+      region: visitedSet.has(id) ? revealedRegion : null,
+      past: !session?.visitedLocations?.includes(id),
+      visitCount: visitedSet.has(id) ? (isGlobal ? gInfo?.visitCount || 1 : 1) : 0,
       tags: ann.tags || [],
       note: ann.note || '',
       usedActionsCount: usedActions.length,
@@ -209,9 +187,7 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
     }
   }
 
-  const jumpEdgesSource = isGlobal
-    ? globalAtlas?.storyJumpEdges || []
-    : session?.storyJumpEdges || [];
+  const jumpEdgesSource = isGlobal ? globalAtlas?.storyJumpEdges || [] : session?.storyJumpEdges || [];
   for (const je of jumpEdgesSource) {
     ensureNode(Number(je.from), visitedSet.has(Number(je.from)) ? 'visited' : 'adjacent_fog');
     ensureNode(Number(je.to), visitedSet.has(Number(je.to)) ? 'visited' : 'adjacent_fog');
@@ -244,7 +220,25 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
     }
   }
 
-  computeCompassLayout(nodes, edges);
+  // Project only visited cards. Frontier geometry must never depend on a hidden card.
+  for (const node of nodes) {
+    if (!visitedSet.has(node.id)) continue;
+    const point = dataStore.getLocation(node.id)?.atlas;
+    if (point) Object.assign(node, point);
+  }
+  // Prefer the active player's bearing when two explored cards print the same frontier.
+  const active = session?.players?.find((p) => p.id === session.activePlayerId)?.currentLocation;
+  for (const edge of edges) {
+    const target = nodesMap.get(String(edge.to));
+    if (visitedSet.has(edge.to) || (target.origin && !(edge.type === 'direct' && edge.from === active))) continue;
+    const from = nodesMap.get(String(edge.from));
+    const d = edge.dir;
+    const span = edge.type === 'star_stub' ? 0.53 : 1;
+    target.x = from.x + (Number(d.includes('E')) - Number(d.includes('W'))) * span;
+    target.y = from.y + (Number(d.includes('S')) - Number(d.includes('N'))) * span;
+    target.origin = edge.from;
+    target.dir = d;
+  }
 
   const visitedCount = nodes.filter((n) => n.status === 'visited' || n.status === 'current').length;
   const fogCount = nodes.filter((n) => n.status === 'adjacent_fog').length;
@@ -263,103 +257,6 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
   };
 }
 
-/**
- * Zero-collision multi-component compass layout:
- * Each connected component is laid out in its own local coordinate space,
- * then shifted right by `prevGlobalMaxX - compMinX + 3`.
- */
-function computeCompassLayout(nodes, edges) {
-  if (nodes.length === 0) return;
-  const nodeByKey = new Map(nodes.map((n) => [n.key, n]));
-  const adj = new Map(nodes.map((n) => [n.key, []]));
-  const OPP = { N: 'S', S: 'N', E: 'W', W: 'E', NE: 'SW', SW: 'NE', NW: 'SE', SE: 'NW' };
-
-  for (const e of edges) {
-    const fk = String(e.from);
-    const tk = String(e.to);
-    const vec = DIR_VECTORS[e.dir] || [1.4, 0.7];
-    if (adj.has(fk)) adj.get(fk).push({ to: tk, dx: vec[0], dy: vec[1], isStub: e.type === 'star_stub' });
-    const oppVec = e.dir && OPP[e.dir] ? DIR_VECTORS[OPP[e.dir]] : [-vec[0], -vec[1]];
-    if (adj.has(tk)) adj.get(tk).push({ to: fk, dx: oppVec[0], dy: oppVec[1], isStub: e.type === 'star_stub' });
-  }
-
-  const placed = new Set();
-  const ordered = [...nodes].sort((a, b) => {
-    const rank = { current: 0, visited: 1, adjacent_fog: 2, star_stub: 3 };
-    return (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
-  });
-
-  let prevGlobalMaxX = null;
-
-  for (const seed of ordered) {
-    if (placed.has(seed.key)) continue;
-
-    // Local occupancy set for this connected component
-    const localOccupied = new Set();
-    const coordKey = (x, y) => `${Math.round(x * 2)},${Math.round(y * 2)}`;
-    const findFreeLocal = (tx, ty) => {
-      if (!localOccupied.has(coordKey(tx, ty))) return [tx, ty];
-      for (let r = 1; r <= 16; r++) {
-        const offsets = [
-          [r * 0.5, 0],
-          [-r * 0.5, 0],
-          [0, r * 0.5],
-          [0, -r * 0.5],
-          [r * 0.5, r * 0.5],
-          [-r * 0.5, -r * 0.5],
-          [r * 0.5, -r * 0.5],
-          [-r * 0.5, r * 0.5],
-        ];
-        for (const [ox, oy] of offsets) {
-          const cx = tx + ox;
-          const cy = ty + oy;
-          if (!localOccupied.has(coordKey(cx, cy))) return [cx, cy];
-        }
-      }
-      return [tx + 0.5, ty + 0.5];
-    };
-
-    const compNodes = [];
-    const queue = [seed.key];
-    seed.x = 0;
-    seed.y = 0;
-    placed.add(seed.key);
-    localOccupied.add(coordKey(0, 0));
-    compNodes.push(seed);
-
-    while (queue.length > 0) {
-      const curKey = queue.shift();
-      const cur = nodeByKey.get(curKey);
-      for (const edge of adj.get(curKey) || []) {
-        if (placed.has(edge.to)) continue;
-        const next = nodeByKey.get(edge.to);
-        if (!next) continue;
-        const scale = edge.isStub ? 0.65 : 1.0;
-        const [fx, fy] = findFreeLocal(cur.x + edge.dx * scale, cur.y + edge.dy * scale);
-        next.x = fx;
-        next.y = fy;
-        placed.add(edge.to);
-        localOccupied.add(coordKey(fx, fy));
-        compNodes.push(next);
-        queue.push(edge.to);
-      }
-    }
-
-    const compMinX = Math.min(...compNodes.map((n) => n.x));
-    const compMaxX = Math.max(...compNodes.map((n) => n.x));
-    const shiftX = prevGlobalMaxX === null ? -compMinX : prevGlobalMaxX - compMinX + 3;
-    for (const n of compNodes) {
-      n.x += shiftX;
-    }
-    prevGlobalMaxX = compMaxX + shiftX;
-  }
-}
-
-/**
- * Shortest path on explored/known subgraph.
- * metric: 'steps' (BFS) | 'cost' (Dijkstra)
- * includeJumps: default false (one-time story teleports are not permanent roads!)
- */
 export function findShortestPath(graph, fromId, toId, metric = 'steps', { includeJumps = false } = {}) {
   const start = String(Number(fromId));
   const goal = String(Number(toId));
@@ -435,15 +332,22 @@ export function findShortestPath(graph, fromId, toId, metric = 'steps', { includ
   };
 }
 
+export const explored = (n) => n.status === 'visited' || n.status === 'current';
+export const wrap = (d, size) => ((((d + size / 2) % size) + size) % size) - size / 2;
 export function searchNodes(graph, query) {
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return [];
+  const q = query.trim().toLowerCase();
+  const hidden = new Set(graph.nodes.filter((n) => !explored(n)).map((n) => n.id));
+  const frontier = new Set(
+    graph.edges.filter((e) => hidden.has(e.to) && (q !== '未探 *' || e.type === 'star_stub')).map((e) => e.from),
+  );
   return graph.nodes.filter((n) => {
-    if (n.status === 'star_stub') return false;
-    if (String(n.id) === q || n.number.includes(q)) return true;
-    if (n.region && n.region.toLowerCase() === q) return true;
-    if ((n.note || '').toLowerCase().includes(q)) return true;
-    if ((n.tags || []).some((t) => t.toLowerCase().includes(q))) return true;
-    return false;
+    if (!explored(n)) return false;
+    if (!q) return true;
+    if (q === '有便签') return n.note || n.tags.length;
+    if (q === '未探 *' || q === '迷雾边界') return frontier.has(n.id);
+    if (/^\d+$/.test(q)) return +q === n.id;
+    if (/^[a-p]$/.test(q)) return n.region?.toLowerCase() === q;
+    if (q.startsWith('#')) return n.tags.some((t) => t.toLowerCase() === q.slice(1));
+    return n.note.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q));
   });
 }

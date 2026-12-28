@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency static + read-only tts_pack asset server for PC Web & LAN phone/tablet access.
+ * Zero-dependency static + read-only tts_pack asset server for wide-screen browsers.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -10,11 +10,9 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const LOCAL_TTS_DIR = path.join(__dirname, 'tts_pack');
-const TTS_PACK_DIR =
-  process.env.TTS_PACK_DIR ||
-  (fs.existsSync(LOCAL_TTS_DIR) ? LOCAL_TTS_DIR : '/vol1/@appshare/fn-deepseek-harness/万境之旅/tts_pack');
+const TTS_PACK_DIR = path.resolve(process.env.TTS_PACK_DIR || LOCAL_TTS_DIR);
 const PORT = Number(process.env.PORT || 8765);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '127.0.0.1';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -33,13 +31,20 @@ const MIME = {
 function safeResolve(rootDir, reqSubpath) {
   const clean = path.normalize(reqSubpath).replace(/^(\.\.(\/|\\|$))+/, '');
   const full = path.join(rootDir, clean);
-  if (!full.startsWith(rootDir)) return null;
+  if (!full.startsWith(rootDir + path.sep)) return null;
   return full;
 }
 
 const server = http.createServer((req, res) => {
-  const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  let pathname = decodeURIComponent(urlObj.pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname);
+    if (pathname.includes('\0')) throw Error();
+  } catch {
+    res.writeHead(400);
+    res.end();
+    return;
+  }
 
   let filePath = null;
   if (pathname.startsWith('/tts_pack/')) {
@@ -67,9 +72,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       'Content-Type': mime,
       'Content-Length': st.size,
-      'Cache-Control': ext === '.jpg' || ext === '.pdf' ? 'public, max-age=86400' : 'no-cache',
+      'Cache-Control': ['.html', '.js', '.mjs', '.css'].includes(ext)
+        ? 'no-store'
+        : ext === '.jpg' || ext === '.pdf'
+          ? 'public, max-age=86400'
+          : 'no-cache',
     });
-    fs.createReadStream(filePath).pipe(res);
+    fs.createReadStream(filePath)
+      .on('error', () => res.destroy())
+      .pipe(res);
   });
 });
 

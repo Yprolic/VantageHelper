@@ -120,7 +120,8 @@ export class DataStore {
    */
   getLocationSafeSummary(locId, { usedActionUids = [], regionRevealed = false } = {}) {
     const loc = this.getLocation(locId);
-    if (!loc) return null;
+    // Reference cards carry the full landing table in both image and OCR.
+    if (!loc || Number(locId) < 8) return null;
     const usedSet = new Set(usedActionUids);
     const exits = {};
     for (const d of ['north', 'east', 'south', 'west']) {
