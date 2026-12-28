@@ -1,0 +1,9 @@
+{
+  "name": "万境奇旅 Solo 辅助台",
+  "short_name": "万境辅助台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#111111",
+  "description": "万境奇旅（Vantage）离线防剧透查书、对局记录与战争迷雾拓扑地图辅助工具"
+}

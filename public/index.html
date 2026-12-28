@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
+  <title>万境奇旅 Solo 辅助台（纯逻辑原型）</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/ui/wireframe.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="row wrap gap-sm between">
+      <div class="row wrap gap-sm align-center">
+        <strong>万境奇旅 辅助台</strong>
+        <span id="session-badge" class="tag">加载中...</span>
+        <span id="timer-display" class="mono">00:00:00</span>
+        <button id="btn-timer-toggle" type="button">暂停</button>
+        <button id="btn-undo" type="button" title="撤销最近一步移动或查书记录">撤销上一步</button>
+      </div>
+      <div class="row wrap gap-sm align-center">
+        <span id="player-select-wrap"></span>
+        <span id="trackers-bar" class="row gap-xs align-center"></span>
+        <button id="btn-new-session" type="button">+ 新对局</button>
+      </div>
+    </div>
+    <nav id="tabs" class="row wrap gap-xs" role="tablist">
+      <button type="button" data-tab="play" class="tab-btn active">1. 地点与查书</button>
+      <button type="button" data-tab="cards" class="tab-btn">2. 网格与卡牌</button>
+      <button type="button" data-tab="map" class="tab-btn">3. 拓扑地图</button>
+      <button type="button" data-tab="sessions" class="tab-btn">4. 对局与复盘</button>
+    </nav>
+  </header>
+
+  <main id="app-root">
+    <p>正在加载结构化数据（7,130 条故事书 / 1,713 张卡牌）...</p>
+  </main>
+
+  <dialog id="modal-dialog">
+    <div id="modal-content"></div>
+  </dialog>
+
+  <script type="module" src="/ui/app.js"></script>
+</body>
+</html>
