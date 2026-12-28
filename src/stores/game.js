@@ -1,0 +1,730 @@
+import { defineStore } from 'pinia';
+import { ref, computed, shallowRef } from 'vue';
+import { DataStore, BOOK_LABELS, formatLocNumber } from '@/core/dataStore.js';
+import { SessionStore } from '@/core/sessionStore.js';
+import { DisclosureController } from '@/core/disclosure.js';
+import { buildAtlasView, explored, findShortestPath, searchNodes } from '@/core/atlasGraph.js';
+import { Opening, openingId } from '@/core/opening.js';
+import { Departure } from '@/core/departure.js';
+import { skills } from '@/core/art.js';
+import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '@/platform/index.js';
+
+export const useGameStore = defineStore('game', () => {
+  const ready = ref(false);
+  const loadError = ref('');
+
+  const db = shallowRef(null);
+  const sessionStore = new SessionStore();
+  const reader = shallowRef(null);
+  const opening = new Opening();
+  const departure = shallowRef(null);
+
+  // Reactive revision counter to trigger computed updates after headless store mutations
+  const rev = ref(0);
+  const bump = () => {
+    rev.value++;
+  };
+
+  // UI state
+  const theme = ref(localStorage.getItem('atlas-theme') || 'warm');
+  const mode = ref('session'); // 'session' | 'global'
+  const activeTab = ref('book'); // 'book' | 'log' | 'session'
+  const selectedBook = ref('move');
+  const selectedNodeId = ref(null);
+  const routeTargetId = ref(null);
+  const routeMetric = ref('steps'); // 'steps' | 'cost'
+  const isHistoryRead = ref(false);
+  const cardFilterEnabled = ref(true); // #3 calibrated filter ON by default
+
+  // Location card overlay state: 'hidden' | 'small' | 'compact' | 'large'
+  const cardExpandedId = ref(null);
+  const cardCollapsed = ref(false);
+  const lastArrivalEventId = ref(null);
+
+  // Toast notification
+  const toastMessage = ref('');
+  let toastTimer = null;
+  function toast(msg) {
+    toastMessage.value = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastMessage.value = '';
+    }, 3200);
+  }
+
+  // Camera fly request signal
+  const flyRequest = ref(null);
+  function requestFly(locId, zoom = 1, instant = false) {
+    flyRequest.value = { locId, zoom, instant, seq: Date.now() + Math.random() };
+  }
+
+  async function init() {
+    try {
+      const res = await fetch(dataUrl('data/app-data.json'));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const raw = await res.json();
+      db.value = new DataStore(raw);
+      reader.value = new DisclosureController(db.value);
+      departure.value = new Departure(sessionStore, db.value);
+      if (!sessionStore.getActiveSession()) {
+        sessionStore.createSession({ name: 'Solo 探索', players: [{ name: 'Solo 玩家', characterId: 1435 }] });
+      }
+      document.documentElement.dataset.theme = theme.value;
+      ready.value = true;
+      bump();
+    } catch (err) {
+      loadError.value = String(err?.message || err);
+    }
+  }
+
+  // Computed snapshots
+  const activeSession = computed(() => {
+    void rev.value;
+    return sessionStore.getActiveSession();
+  });
+
+  const activePlayer = computed(() => {
+    void rev.value;
+    return sessionStore.getActivePlayer();
+  });
+
+  const currentLocId = computed(() => activePlayer.value?.currentLocation ?? null);
+
+  const sessions = computed(() => {
+    void rev.value;
+    return sessionStore.state.sessions;
+  });
+
+  const characters = computed(() => {
+    if (!db.value) return [];
+    return db.value.getCharacters();
+  });
+
+  const graph = computed(() => {
+    void rev.value;
+    if (!db.value) return { mode: mode.value, nodes: [], edges: [], sessionTrail: [], stats: { visitedCount: 0, fogCount: 0, stubCount: 0, edgeCount: 0 } };
+    return buildAtlasView(db.value, activeSession.value, sessionStore.state.globalAtlas, mode.value);
+  });
+
+  const nodeById = computed(() => new Map(graph.value.nodes.map((n) => [n.id, n])));
+
+  function isKnown(id) {
+    const n = nodeById.value.get(Number(id));
+    return Boolean(n && explored(n));
+  }
+
+  function getSafeLocation(id) {
+    if (!db.value || !isKnown(id)) return null;
+    const s = activeSession.value;
+    const regionRevealed = Boolean(
+      s?.revealedRegions?.[String(id)] ||
+        (mode.value === 'global' && sessionStore.state.globalAtlas.revealedRegions?.[String(id)]),
+    );
+    return db.value.getLocationSafeSummary(id, {
+      usedActionUids: s?.usedLocationActions?.[id] || [],
+      regionRevealed,
+    });
+  }
+
+  const currentSafeLocation = computed(() => {
+    void rev.value;
+    return currentLocId.value != null ? getSafeLocation(currentLocId.value) : null;
+  });
+
+  const routeResult = computed(() => {
+    void rev.value;
+    if (!routeTargetId.value || currentLocId.value == null) return null;
+    if (!isKnown(routeTargetId.value)) return null;
+    return findShortestPath(graph.value, currentLocId.value, routeTargetId.value, routeMetric.value);
+  });
+
+  const readerState = computed(() => {
+    void rev.value;
+    return reader.value ? reader.value.getState() : { stage: 'IDLE', candidates: [] };
+  });
+
+  const openingState = computed(() => {
+    void rev.value;
+    return {
+      step: opening.step,
+      dice: [...opening.dice],
+      result: opening.result,
+      owner: opening.owner,
+    };
+  });
+
+  const departureState = computed(() => {
+    void rev.value;
+    return {
+      panel: departure.value?.panel || false,
+      pending: departure.value?.pending || null,
+    };
+  });
+
+  const cardMode = computed(() => {
+    if (cardExpandedId.value != null && isKnown(cardExpandedId.value)) return 'large';
+    if (currentLocId.value == null || !isKnown(currentLocId.value)) return 'hidden';
+    return cardCollapsed.value ? 'compact' : 'small';
+  });
+
+  const activeCardLocation = computed(() => {
+    const id = cardExpandedId.value != null ? cardExpandedId.value : currentLocId.value;
+    return id != null ? getSafeLocation(id) : null;
+  });
+
+  const recentDirectMove = computed(() => {
+    void rev.value;
+    const s = activeSession.value;
+    const p = activePlayer.value;
+    if (!s || !p) return null;
+    const last = s.timeline.at(-1);
+    return last?.reason === 'direct_move' && last.playerId === p.id && last.toLocId === p.currentLocation ? last : null;
+  });
+
+  // Actions
+  function setTheme(next) {
+    theme.value = next;
+    localStorage.setItem('atlas-theme', next);
+    document.documentElement.dataset.theme = next;
+  }
+
+  function setMode(next) {
+    mode.value = next;
+    selectedNodeId.value = null;
+    routeTargetId.value = null;
+    resetReader();
+    bump();
+  }
+
+  function setTab(next) {
+    activeTab.value = next;
+  }
+
+  function resetReader() {
+    reader.value?.cancelOrUndo();
+    opening.clear();
+    departure.value?.clear();
+    isHistoryRead.value = false;
+    bump();
+  }
+
+  function openOpeningGuide(step = 0) {
+    resetReader();
+    opening.open(step, sessionStore);
+    activeTab.value = 'book';
+    selectedNodeId.value = null;
+    bump();
+  }
+
+  function chooseOpeningDie(index, faceVal) {
+    opening.choose(index, faceVal);
+    bump();
+  }
+
+  function applyOpeningMission(missionId) {
+    if (!missionId) return;
+    sessionStore.setMission(String(missionId));
+    toast(`已登记初始使命 #${missionId}`);
+    bump();
+  }
+
+  function confirmOpeningLanding() {
+    const ev = opening.land(sessionStore, db.value);
+    if (!ev) return;
+    mode.value = 'session';
+    finishMove(ev);
+  }
+
+  function finishMove(ev) {
+    if (!ev) return;
+    resetReader();
+    selectedNodeId.value = null;
+    routeTargetId.value = null;
+    activeTab.value = 'book';
+    if (ev.id !== lastArrivalEventId.value && ev.toLocId !== ev.fromLocId) {
+      lastArrivalEventId.value = ev.id;
+      cardCollapsed.value = false;
+      cardExpandedId.value = ev.toLocId;
+    }
+    bump();
+    requestFly(ev.toLocId, 1, false);
+  }
+
+  function moveToLocation(id, opts = {}) {
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId < 8 || !db.value?.getLocation(numId)) {
+      toast('请核对已抵达的地点编号');
+      return null;
+    }
+    const ev = sessionStore.movePlayerTo(numId, opts);
+    finishMove(ev);
+    return ev;
+  }
+
+  function openDeparturePanel() {
+    resetReader();
+    if (departure.value) departure.value.panel = true;
+    activeTab.value = 'book';
+    bump();
+  }
+
+  function chooseExitDirection(direction) {
+    const exit = currentSafeLocation.value?.exits?.[direction];
+    if (!exit) return;
+    if (exit.availability === 'storybook') {
+      openStoryEntry({
+        book: 'depart',
+        entry: currentLocId.value,
+        source: 'depart_star',
+        preferredDirection: exit.short,
+        contextLocId: currentLocId.value,
+      });
+      return;
+    }
+    if (exit.availability === 'direct_adjacent') {
+      resetReader();
+      selectedNodeId.value = null;
+      if (departure.value?.preview(direction)) {
+        activeTab.value = 'book';
+        bump();
+      }
+    }
+  }
+
+  function confirmDirectDeparture() {
+    const ev = departure.value?.confirm();
+    if (ev) finishMove(ev);
+  }
+
+  function handleCanvasNodePick(node) {
+    if (!node) {
+      selectedNodeId.value = null;
+      return;
+    }
+    if (!explored(node)) {
+      const dir = departure.value?.directionFor(node);
+      if (dir) {
+        chooseExitDirection(dir);
+      } else {
+        toast('该迷雾节点与当前位置不直接相连');
+      }
+      return;
+    }
+    selectedNodeId.value = node.id;
+  }
+
+  function openStoryEntry(args) {
+    departure.value?.clear();
+    opening.clear();
+    isHistoryRead.value = false;
+    activeTab.value = 'book';
+    const st = reader.value.open(args);
+    if (st.error) {
+      reader.value.cancelOrUndo();
+      toast(st.error || '暂无可查条目，请核对编号与书目');
+    }
+    bump();
+    return st;
+  }
+
+  function openLocationAction(actionObj, locId = currentLocId.value) {
+    if (!actionObj) return;
+    openStoryEntry({
+      book: actionObj.book,
+      entry: actionObj.entry,
+      eventUid: actionObj.event_uid,
+      actionUid: locId === currentLocId.value ? actionObj.action_uid : null,
+      source: 'location_action',
+      contextLocId: locId,
+      repeatable: actionObj.repeatable,
+      alreadyUsedAction: sessionStore.hasUsedLocationActionLimit(locId),
+    });
+  }
+
+  function openSkillAction(skillIndex) {
+    const bookCode = skills[skillIndex];
+    const loc = currentSafeLocation.value;
+    if (!loc) {
+      selectedBook.value = bookCode;
+      activeTab.value = 'book';
+      return;
+    }
+    const matched = loc.actions.filter((a) => a.book === bookCode);
+    if (matched.length === 0) {
+      toast('当前地点牌没有该技能行动');
+      return;
+    }
+    openLocationAction(matched[0], currentLocId.value);
+  }
+
+  function manualLookup(bookCode, rawId, confirmed = false) {
+    const trimmed = String(rawId ?? '').trim();
+    if (openingId(trimmed) !== null) {
+      openOpeningGuide(openingId(trimmed));
+      return;
+    }
+    const id = Number(trimmed);
+    if (!Number.isInteger(id) || id <= 0) {
+      toast('请输入有效的数字编号');
+      return;
+    }
+    const p = activePlayer.value;
+    const s = activeSession.value;
+    const owned =
+      Object.values(p?.cards || {}).flat().includes(id) ||
+      [s?.missionId, ...(s?.destinyIds || [])].some((v) => v && Number(v) === id);
+
+    if (!confirmed && (!isKnown(id) || bookCode === 'secrets') && (!owned || bookCode === 'secrets')) {
+      if (!window.confirm('仅限已取得的卡牌或正文明确指示的条目。确认已获准查阅？')) return;
+    }
+    if (bookCode !== 'secrets' && db.value.getLocation(id) && !isKnown(id)) {
+      toast('尚未抵达该地点，暂不可查阅');
+      return;
+    }
+    if (bookCode === 'card') {
+      isHistoryRead.value = false;
+      activeTab.value = 'book';
+      departure.value?.clear();
+      opening.clear();
+      const st = reader.value.openCardActions(id, { excludeSecrets: false });
+      if (st.error) {
+        reader.value.cancelOrUndo();
+        toast('该卡牌没有可查故事条目');
+      }
+      bump();
+      return;
+    }
+    if (bookCode === 'depart' && id === currentLocId.value) {
+      openDeparturePanel();
+      return;
+    }
+    openStoryEntry({
+      book: bookCode,
+      entry: id,
+      contextLocId: isKnown(id) ? id : null,
+      source: confirmed ? 'ref_jump' : 'free_lookup',
+    });
+  }
+
+  function selectBranch(uid) {
+    const st = reader.value.selectBranch(uid);
+    if (st.stage === 'L3_RESULT') commitRevealedStory();
+    else bump();
+  }
+
+  function revealStoryResult() {
+    const st = reader.value.revealResult();
+    if (st.stage === 'L3_RESULT') commitRevealedStory();
+    else bump();
+  }
+
+  function backToL1() {
+    reader.value.backToL1();
+    bump();
+  }
+
+  function commitRevealedStory() {
+    const st = reader.value.getState();
+    const e = st.revealedEntry;
+    if (!e || st.committedEventId) {
+      bump();
+      return;
+    }
+    const loc = st.contextLocId;
+    const ev = sessionStore.recordStoryReveal({
+      book: e.book,
+      entry: e.entry,
+      uid: e.uid,
+      heading: e.heading || '',
+      cost: e.cost,
+      direction: e.direction,
+      locId: loc,
+      actionUid: st.actionUid,
+      repeatable: st.repeatable,
+      region: e.book === 'look' && isKnown(loc) && e.entry === loc ? db.value.getLocation(loc)?.region : null,
+    });
+    reader.value.markCommitted(ev.id);
+    bump();
+  }
+
+  function reopenHistoryEntry(ev) {
+    if (!ev || ev.type !== 'story' || !ev.uid) return;
+    const entry = db.value.getEntry(ev.uid);
+    if (!entry) return toast('未找到该历史条目');
+    resetReader();
+    isHistoryRead.value = true;
+    activeTab.value = 'book';
+    reader.value.state = {
+      ...reader.value._emptyState(),
+      stage: 'L3_RESULT',
+      book: entry.book,
+      bookLabel: BOOK_LABELS[entry.book] || entry.book,
+      entryNum: entry.entry,
+      contextLocId: ev.locId ?? null,
+      selectedUid: entry.uid,
+      selectedMeta: {
+        uid: entry.uid,
+        heading: entry.heading || '',
+        direction: entry.direction || '',
+        directionLabel: entry.direction || '',
+        cost: entry.cost,
+        costHint: '',
+      },
+      revealedEntry: entry,
+      committedEventId: ev.id,
+    };
+    bump();
+  }
+
+  function undoLastEvent(eventId = null) {
+    const undone = sessionStore.undoEvent(eventId);
+    if (!undone) {
+      toast('没有可撤销的操作');
+      return;
+    }
+    resetReader();
+    if (cardExpandedId.value != null && !isKnown(cardExpandedId.value)) {
+      cardExpandedId.value = null;
+    }
+    bump();
+    toast('已撤销上一步');
+  }
+
+  // Session & Tracker mutations
+  function createNewSession(opts) {
+    sessionStore.createSession(opts);
+    resetReader();
+    selectedNodeId.value = null;
+    routeTargetId.value = null;
+    cardExpandedId.value = null;
+    mode.value = 'session';
+    activeTab.value = 'book';
+    bump();
+    toast('已创建新对局');
+  }
+
+  function switchSession(id) {
+    sessionStore.setActiveSession(id);
+    resetReader();
+    selectedNodeId.value = null;
+    routeTargetId.value = null;
+    cardExpandedId.value = null;
+    mode.value = 'session';
+    bump();
+    if (currentLocId.value != null) requestFly(currentLocId.value, 1, true);
+  }
+
+  function switchPlayer(id) {
+    sessionStore.setActivePlayer(id);
+    resetReader();
+    selectedNodeId.value = null;
+    bump();
+    if (currentLocId.value != null) requestFly(currentLocId.value, 1, false);
+  }
+
+  function setCharacter(charId) {
+    sessionStore.setPlayerCharacter(charId);
+    bump();
+  }
+
+  function setDifficulty(val) {
+    sessionStore.setDifficulty(val);
+    bump();
+    toast(`已设定初始状态值：时间 / 士气 / 生命 = ${val}`);
+  }
+
+  function toggleTimer() {
+    sessionStore.toggleTimer();
+    bump();
+  }
+
+  function updateTracker(stat, delta) {
+    sessionStore.updateTracker(stat, delta);
+    bump();
+  }
+
+  function setMission(missionId) {
+    sessionStore.setMission(missionId);
+    bump();
+  }
+
+  function addDestiny(destinyId) {
+    sessionStore.addDestiny(destinyId);
+    bump();
+  }
+
+  function removeDestiny(destinyId) {
+    sessionStore.removeDestiny(destinyId);
+    bump();
+  }
+
+  function addCard(zone, cardId) {
+    const n = Number(cardId);
+    if (!Number.isInteger(n) || n <= 0) return toast('请输入有效卡号');
+    sessionStore.addCardToZone(zone, n);
+    bump();
+  }
+
+  function removeCard(zone, cardId) {
+    sessionStore.removeCardFromZone(zone, Number(cardId));
+    bump();
+  }
+
+  function updateBoost(cardId, delta) {
+    sessionStore.updateCardBoost(Number(cardId), delta);
+    bump();
+  }
+
+  function addMemo(text) {
+    if (!String(text || '').trim()) return;
+    sessionStore.addNote(text);
+    bump();
+  }
+
+  function setNodeAnnotation(locId, payload) {
+    sessionStore.setNodeAnnotation(locId, payload);
+    bump();
+  }
+
+  function addQuickMarker(locId, tag, extraNote = '') {
+    sessionStore.addQuickMarker(locId, tag, extraNote);
+    bump();
+    toast(`已为地点 ${formatLocNumber(locId)} 添加标记：${tag}`);
+  }
+
+  function removeQuickMarker(locId, tag) {
+    sessionStore.removeQuickMarker(locId, tag);
+    bump();
+  }
+
+  function finishCurrentSession(payload) {
+    sessionStore.finishSession(payload);
+    bump();
+    toast('本局已归档');
+  }
+
+  async function exportBackup() {
+    const res = await exportJsonFile(sessionStore.exportJson(), `wanjing-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    if (res?.saved) toast('存档已导出');
+  }
+
+  async function importBackup() {
+    const text = await pickJsonFile();
+    if (!text) return;
+    if (!window.confirm('用备份替换本机对局和星图？')) return;
+    const prev = sessionStore.exportJson();
+    try {
+      sessionStore.importJson(text);
+      if (
+        !sessionStore.getActiveSession() ||
+        !sessionStore.state.sessions.every(
+          (s) => s.players?.length && s.timeline && s.visitedLocations.every((i) => i >= 8 && db.value.getLocation(i)),
+        )
+      ) {
+        throw new Error('invalid');
+      }
+      resetReader();
+      bump();
+      toast('存档导入成功');
+    } catch {
+      sessionStore.importJson(prev);
+      bump();
+      toast('备份无效，已保留原存档');
+    }
+  }
+
+  function openPdf(bookCode, page = 1) {
+    const pdf = db.value?.getPdfs().find((p) => p.code === bookCode);
+    if (!pdf) return toast('未找到对应的 PDF 资源');
+    if (!window.confirm(`将打开《${pdf.title || bookCode}》第 ${page} 页，可能含未探索内容。确认查阅？`)) return;
+    openPdfDocument(pdf.file, page);
+  }
+
+  function searchMap(query) {
+    return searchNodes(graph.value, query);
+  }
+
+  return {
+    ready,
+    loadError,
+    db,
+    sessionStore,
+    theme,
+    mode,
+    activeTab,
+    selectedBook,
+    selectedNodeId,
+    routeTargetId,
+    routeMetric,
+    isHistoryRead,
+    cardFilterEnabled,
+    cardExpandedId,
+    cardCollapsed,
+    toastMessage,
+    flyRequest,
+    activeSession,
+    activePlayer,
+    currentLocId,
+    sessions,
+    characters,
+    graph,
+    nodeById,
+    currentSafeLocation,
+    routeResult,
+    readerState,
+    openingState,
+    departureState,
+    cardMode,
+    activeCardLocation,
+    recentDirectMove,
+    init,
+    toast,
+    requestFly,
+    isKnown,
+    getSafeLocation,
+    setTheme,
+    setMode,
+    setTab,
+    resetReader,
+    openOpeningGuide,
+    chooseOpeningDie,
+    applyOpeningMission,
+    confirmOpeningLanding,
+    moveToLocation,
+    openDeparturePanel,
+    chooseExitDirection,
+    confirmDirectDeparture,
+    handleCanvasNodePick,
+    openStoryEntry,
+    openLocationAction,
+    openSkillAction,
+    manualLookup,
+    selectBranch,
+    revealStoryResult,
+    backToL1,
+    reopenHistoryEntry,
+    undoLastEvent,
+    createNewSession,
+    switchSession,
+    switchPlayer,
+    setCharacter,
+    setDifficulty,
+    toggleTimer,
+    updateTracker,
+    setMission,
+    addDestiny,
+    removeDestiny,
+    addCard,
+    removeCard,
+    updateBoost,
+    addMemo,
+    setNodeAnnotation,
+    addQuickMarker,
+    removeQuickMarker,
+    finishCurrentSession,
+    exportBackup,
+    importBackup,
+    openPdf,
+    searchMap,
+  };
+});

@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { DataStore } from '../src/core/dataStore.js';
+import { SessionStore, MemoryStorage, ENDING_TYPES } from '../src/core/sessionStore.js';
+import { DisclosureController } from '../src/core/disclosure.js';
+import { buildAtlasView } from '../src/core/atlasGraph.js';
+import { tokenizeStoryText, parseChoiceBlock } from '../src/core/storyFormat.js';
+import { markerBadgeText } from '../src/core/quickMarkers.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appData = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/data/app-data.json'), 'utf-8'));
+const db = new DataStore(appData);
+
+test('#6 range card refs (1137-1139) expanded in data and tokenized with individual chips', () => {
+  const e231 = db.getEntry('story:look:0231:01');
+  assert.ok(e231);
+  for (const id of [1137, 1138, 1139]) {
+    assert.ok(e231.refs.other_cards.includes(id), `expected ${id} in refs.other_cards`);
+  }
+  const tokens = tokenizeStoryText(e231.text, e231.refs);
+  const rangeTok = tokens.find((t) => t.type === 'range');
+  assert.ok(rangeTok);
+  assert.deepEqual(rangeTok.ids, [1137, 1138, 1139]);
+});
+
+test('#7 secret refs keep real entry numbers instead of masking to 密封条目', () => {
+  const e231 = db.getEntry('story:look:0231:01');
+  const tokens = tokenizeStoryText(e231.text, e231.refs);
+  const secretTok = tokens.find((t) => t.type === 'ref' && t.refType === 'secret');
+  assert.ok(secretTok);
+  assert.equal(secretTok.id, 231);
+  assert.ok(secretTok.label.includes('231'));
+  assert.ok(!secretTok.label.includes('密封条目'));
+
+  const dc = new DisclosureController(db);
+  const st = dc.open({ book: 'secrets', entry: 233, source: 'free_lookup' });
+  assert.ok(st.candidates[0].heading.includes('233'));
+  assert.ok(!st.candidates[0].heading.includes('火花'));
+});
+
+test('#8 & #9 sessionTrail tracks path order and quick markers attach to nodes', () => {
+  const ss = new SessionStore(new MemoryStorage());
+  ss.createSession({ name: 'Trail Test' });
+  ss.movePlayerTo(649, { reason: 'opening_landing' });
+  ss.movePlayerTo(650, { reason: 'direct_move', dir: 'N', cost: 1 });
+  ss.addQuickMarker(649, '构筑物:1296');
+
+  const g = buildAtlasView(db, ss.getActiveSession(), ss.state.globalAtlas, 'session');
+  assert.equal(g.sessionTrail.length, 1);
+  assert.equal(g.sessionTrail[0].from, 649);
+  assert.equal(g.sessionTrail[0].to, 650);
+
+  const n649 = g.nodes.find((n) => n.id === 649);
+  assert.ok(n649.tags.includes('构筑物:1296'));
+  assert.ok(markerBadgeText(n649.tags, n649.note).includes('🏛'));
+});
+
+test('#10 OCR typos cleaned and L2_COST exposes action heading before reveal', () => {
+  const e1291 = db.getEntry('story:help:1291:01');
+  assert.ok(e1291.text.includes('1点强化'));
+  assert.ok(!e1291.text.includes('1点化'));
+  assert.ok(e1291.text.includes('庇护所'));
+
+  const e470Help = db.getEntry('story:help:0470:recovered:0125');
+  assert.ok(e470Help.text.includes('啃食一部分'));
+  assert.ok(e470Help.text.includes('安全饮用（获得1点生命）'));
+
+  const e470Dep = db.getEntry('story:depart:0470:02');
+  assert.equal(e470Dep.heading, '沿着河岸向西步行');
+
+  const dc = new DisclosureController(db);
+  const st = dc.open({ book: 'help', entry: 1291, source: 'free_lookup' });
+  assert.equal(st.stage, 'L2_COST');
+  assert.equal(st.revealedEntry, null);
+  assert.equal(st.selectedMeta.heading, '照料温室中稀有植物的生长');
+});
+
+test('#12 misplaced mission entries removed from lookup while preserving 7166 UIDs', () => {
+  assert.equal(db._entryIndex.size, 7166);
+  const m1593 = db.lookupBookEntries('move', 1593);
+  assert.equal(m1593.length, 1);
+  assert.equal(m1593[0].uid, 'story:move:1593:01');
+
+  const m1583 = db.lookupBookEntries('move', 1583);
+  assert.equal(m1583.length, 1);
+  assert.equal(m1583[0].uid, 'story:move:1583:01');
+});
+
+test('#5 & #13 semantic inline coloring distinguishes boost vs skill and handles compound clauses', () => {
+  const e235 = db.getEntry('story:engage:0235:01');
+  const tokens = tokenizeStoryText(e235.text, e235.refs);
+  const boostTok = tokens.find((t) => t.type === 'point' && t.resource === 'boost');
+  const overpowerTok = tokens.find((t) => t.type === 'point' && t.skill === 'overpower');
+  assert.ok(boostTok, 'expected boost token');
+  assert.equal(boostTok.kind, 'resource');
+  assert.ok(overpowerTok, 'expected overpower skill token');
+  assert.equal(overpowerTok.kind, 'skill');
+
+  const contTokens = tokenizeStoryText('你可以继续执行一个行动。', {});
+  assert.ok(contTokens.some((t) => t.type === 'continue' && t.text === '可以继续'));
+});
+
+test('#14 entering 649 exposes north adjacent_fog 650 with valid relative coordinates', () => {
+  const ss = new SessionStore(new MemoryStorage());
+  ss.createSession({ name: '649 Test' });
+  ss.movePlayerTo(649, { reason: 'opening_landing' });
+  const g = buildAtlasView(db, ss.getActiveSession(), ss.state.globalAtlas, 'session');
+  const n649 = g.nodes.find((n) => n.id === 649);
+  const n650 = g.nodes.find((n) => n.id === 650);
+  assert.ok(n649 && n650);
+  assert.equal(n650.status, 'adjacent_fog');
+  assert.equal(n650.origin, 649);
+  assert.equal(n650.dir, 'N');
+  assert.equal(n650.x, n649.x);
+  assert.equal(n650.y, n649.y - 1);
+});
+
+test('#15 parseChoiceBlock splits 选择一项 into selectable prompts and hidden outcomes', () => {
+  const e650 = db.getEntry('story:help:0650:01');
+  const parsed = parseChoiceBlock(e650.text);
+  assert.ok(parsed);
+  assert.equal(parsed.choices.length, 2);
+  assert.ok(parsed.choices[0].prompt.includes('清理智慧生物外部的黄金状菌类生长物'));
+  assert.ok(parsed.choices[0].outcome.includes('获得1点士气'));
+  assert.ok(parsed.choices[1].prompt.includes('865'));
+  assert.ok(parsed.choices[1].outcome.includes('解毒剂'));
+});
+
+test('#16 characters 1435-1440 have clean true names, 使命 terminology unified, mid-game goals work', () => {
+  const chars = db.getCharacters();
+  const byId = new Map(chars.map((c) => [c.id, c.name]));
+  assert.equal(byId.get(1435), '朱尔斯，舰长');
+  assert.equal(byId.get(1436), '索伦，领航员');
+  assert.equal(byId.get(1437), '埃米利安，学者');
+  assert.equal(byId.get(1438), '艾拉，医务官');
+  assert.equal(byId.get(1439), '爱丽儿，工程师');
+  assert.equal(byId.get(1440), '蒂娜，海军陆战队员');
+
+  assert.ok(ENDING_TYPES.every((t) => !t.label.includes('任务')));
+  assert.ok(ENDING_TYPES.some((t) => t.label === '使命胜利'));
+
+  const ss = new SessionStore(new MemoryStorage());
+  ss.createSession({ name: 'Goal Test' });
+  ss.setDifficulty(5);
+  assert.equal(ss.getActivePlayer().trackers.time, 5);
+  ss.setMission('1590');
+  ss.addDestiny('1601');
+  ss.addDestiny('1602');
+  ss.removeDestiny('1601');
+  assert.equal(ss.getActiveSession().missionId, '1590');
+  assert.deepEqual(ss.getActiveSession().destinyIds, ['1602']);
+});

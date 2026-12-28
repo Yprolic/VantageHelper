@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DataStore } from '../public/core/dataStore.js';
-import { DisclosureController, matchesCompassDirection } from '../public/core/disclosure.js';
-import { SessionStore, MemoryStorage } from '../public/core/sessionStore.js';
-import { buildAtlasView, findShortestPath, searchNodes } from '../public/core/atlasGraph.js';
+import { DataStore } from '../src/core/dataStore.js';
+import { DisclosureController, matchesCompassDirection } from '../src/core/disclosure.js';
+import { SessionStore, MemoryStorage } from '../src/core/sessionStore.js';
+import { buildAtlasView, findShortestPath, searchNodes } from '../src/core/atlasGraph.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appData = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/data/app-data.json'), 'utf-8'));

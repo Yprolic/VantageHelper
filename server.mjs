@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency static + read-only tts_pack asset server for wide-screen browsers.
+ * Zero-dependency static + read-only tts_pack asset server.
+ * Serves Vite build output (dist/) when available, with fallback to public/.
+ * Compatible with both `node server.mjs` and `bun server.mjs`.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -8,9 +10,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.join(__dirname, 'dist');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const SERVE_DIR = fs.existsSync(path.join(DIST_DIR, 'index.html')) ? DIST_DIR : PUBLIC_DIR;
 const LOCAL_TTS_DIR = path.join(__dirname, 'tts_pack');
-const TTS_PACK_DIR = path.resolve(process.env.TTS_PACK_DIR || LOCAL_TTS_DIR);
+const DIST_TTS_DIR = path.join(DIST_DIR, 'tts_pack');
+const TTS_PACK_DIR = path.resolve(
+  process.env.TTS_PACK_DIR || (fs.existsSync(LOCAL_TTS_DIR) ? LOCAL_TTS_DIR : DIST_TTS_DIR),
+);
 const PORT = Number(process.env.PORT || 8765);
 const HOST = process.env.HOST || '127.0.0.1';
 
@@ -25,7 +32,9 @@ const MIME = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
   '.pdf': 'application/pdf',
+  '.woff2': 'font/woff2',
 };
 
 function safeResolve(rootDir, reqSubpath) {
@@ -52,7 +61,7 @@ const server = http.createServer((req, res) => {
     filePath = safeResolve(TTS_PACK_DIR, sub);
   } else {
     if (pathname === '/') pathname = '/index.html';
-    filePath = safeResolve(PUBLIC_DIR, pathname.slice(1));
+    filePath = safeResolve(SERVE_DIR, pathname.slice(1));
   }
 
   if (!filePath) {
@@ -69,14 +78,17 @@ const server = http.createServer((req, res) => {
     }
     const ext = path.extname(filePath).toLowerCase();
     const mime = MIME[ext] || 'application/octet-stream';
+    const isImmutable = pathname.startsWith('/assets/') && !['.html'].includes(ext);
     res.writeHead(200, {
       'Content-Type': mime,
       'Content-Length': st.size,
-      'Cache-Control': ['.html', '.js', '.mjs', '.css'].includes(ext)
-        ? 'no-store'
-        : ext === '.jpg' || ext === '.pdf'
-          ? 'public, max-age=86400'
-          : 'no-cache',
+      'Cache-Control': isImmutable
+        ? 'public, max-age=31536000, immutable'
+        : ['.html', '.js', '.mjs', '.css'].includes(ext)
+          ? 'no-store'
+          : ext === '.jpg' || ext === '.pdf' || ext === '.png'
+            ? 'public, max-age=86400'
+            : 'no-cache',
     });
     fs.createReadStream(filePath)
       .on('error', () => res.destroy())
@@ -86,6 +98,6 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Wanjing Helper listening on http://${HOST}:${PORT}`);
-  console.log(`Public dir: ${PUBLIC_DIR}`);
+  console.log(`Serve dir: ${SERVE_DIR}`);
   console.log(`TTS pack dir: ${TTS_PACK_DIR}`);
 });

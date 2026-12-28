@@ -1,0 +1,166 @@
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { useGameStore } from '@/stores/game.js';
+import { assetUrl } from '@/platform/index.js';
+import { formatLocNumber } from '@/core/dataStore.js';
+
+const store = useGameStore();
+const imgError = ref(false);
+
+const loc = computed(() => store.activeCardLocation);
+const mode = computed(() => store.cardMode);
+const imgSrc = computed(() => (loc.value?.image ? assetUrl(loc.value.image) : ''));
+
+watch(imgSrc, () => {
+  imgError.value = false;
+});
+
+function closeLarge() {
+  store.cardExpandedId = null;
+}
+
+function expandCurrent() {
+  if (store.currentLocId != null) {
+    store.cardExpandedId = store.currentLocId;
+  }
+}
+
+function toggleCompact() {
+  store.cardCollapsed = !store.cardCollapsed;
+}
+</script>
+
+<template>
+  <div v-if="mode === 'large'" class="card-shade" @click="closeLarge" />
+
+  <section
+    v-if="loc && mode !== 'hidden'"
+    class="location-card-box"
+    :class="'mode-' + mode"
+    role="region"
+    aria-label="地点原图"
+  >
+    <div v-if="mode !== 'compact'" class="card-art-wrap" @click="mode === 'small' && expandCurrent()">
+      <img
+        v-if="!imgError"
+        :src="imgSrc"
+        :alt="`地点 ${formatLocNumber(loc.id)} 原图`"
+        class="vantage-card-img"
+        :class="{ calibrated: store.cardFilterEnabled }"
+        @error="imgError = true"
+      />
+      <div v-else class="art-fallback">原图暂不可用，请检查本地 tts_pack 资源</div>
+    </div>
+
+    <div class="card-tools">
+      <strong class="card-num">{{ formatLocNumber(loc.id) }}</strong>
+      <button
+        type="button"
+        class="mini-btn"
+        :title="store.cardFilterEnabled ? '已开启实拍校准提亮滤镜' : '当前为原始扫描图'"
+        @click="store.cardFilterEnabled = !store.cardFilterEnabled"
+      >
+        {{ store.cardFilterEnabled ? '☀ 校准亮' : '原图' }}
+      </button>
+      <span v-if="mode === 'large'" class="hint">点背景收至左下角</span>
+      <div class="spacer" />
+      <button v-if="mode === 'large'" type="button" class="mini-btn primary" @click="closeLarge">收起</button>
+      <button v-if="mode !== 'large'" type="button" class="mini-btn" aria-label="放大查看" @click="expandCurrent">
+        ⤢
+      </button>
+      <button v-if="mode !== 'large'" type="button" class="mini-btn" aria-label="折叠" @click="toggleCompact">
+        {{ mode === 'compact' ? '▴' : '▾' }}
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.card-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(3px);
+  z-index: 35;
+}
+
+.location-card-box {
+  position: absolute;
+  z-index: 40;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  transition: width 0.2s ease, transform 0.2s ease;
+}
+
+.mode-small {
+  left: 14px;
+  bottom: 14px;
+  width: 220px;
+}
+
+.mode-compact {
+  left: 14px;
+  bottom: 14px;
+  width: 210px;
+}
+
+.mode-large {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+}
+
+.card-art-wrap {
+  cursor: pointer;
+  background: #111;
+  overflow: hidden;
+  flex: 1 1 auto;
+}
+
+.mode-large .card-art-wrap {
+  cursor: default;
+}
+
+.art-fallback {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.card-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+.card-num {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.mini-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+</style>
