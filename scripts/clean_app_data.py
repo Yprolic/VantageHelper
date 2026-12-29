@@ -296,6 +296,14 @@ ENTRY_PATCHES = {
     "story:take:1592:01": {
         "text": "你来到这颗星球是为了征服它，但你现已精疲力尽。选择一项：\n• 如果你完成了命运：参阅《秘密之书》中关于该命运的条目。\n• 如果你完成了使命：以使命胜利结束游戏，你的命运未曾揭晓。\n• 如果你觉得自己已经为该使命竭尽全力了，是时候继续前行了：结束游戏，将你所获得的知识用于未来的尝试。\n• 如果你觉得自己壮志未酬但天不假年（无论是否完成了使命），你可以重整旗鼓进行最后一搏：刷新所有挑战骰，掷这些骰子并获得相应时间、士气和生命值的结果（在所有玩家之间协商如何分配这些收益）。如果这之后仍有玩家的属性值为0点，游戏结束。否则，阅读并结算当前行动的结果（如果有），刷新全部挑战骰并接着进行游戏。",
     },
+    # #6 Verified print typo ("假对其" -> "假装对其") & coin symbol ($X) on take:650, plus truncated ending on take:710
+    "story:take:0650:01": {
+        "heading": "假装对其进行安慰的同时，扒窃该智慧生物",
+        "text": "水流的波动完美掩盖了你娴熟的扒窃动作。获得$X。",
+    },
+    "story:take:0710:01": {
+        "text": "你穿过一小群聚集在一起欣赏风景的智慧生物，并趁机顺走了其钱袋内的几枚钱币。获得$X；你可以继续。",
+    },
 }
 
 TEXT_REPLACEMENTS = [
@@ -308,6 +316,10 @@ TEXT_REPLACEMENTS = [
     (re.compile(r"治炼工"), "冶炼工"),
     (re.compile(r"相[四［\[]配"), "相匹配"),
     (re.compile(r"继续行压制"), "继续执行压制"),
+    (re.compile(r"当给地"), "给当地"),
+    # #6 Fix all 41 corpus-verified OCR misreads of $ coin symbol as S (e.g. 获得SX, 支付S1, 获得S4)
+    (re.compile(r"(?<![A-Za-z])S(\d{1,3}|X)(?![A-Za-z])"), r"$\1"),
+    (re.compile(r"支付(\d{1,3}|X)\$"), r"支付$\1"),
 ]
 
 # Dirty OCR prefixes at the start of headings, e.g. "V3沿着...", "M4》向...", "《2）...", "（1说..."
@@ -327,7 +339,9 @@ def clean_heading(uid: str, heading: str) -> str:
         return h
     h = DIRTY_HEADING_PREFIX_RE.sub("", h).strip()
     h = re.sub(r"郑([一二三四五六\d]{0,2})颗", r"掷\1颗", h)
-    h = h.replace("治炼工", "冶炼工").replace("噢闻", "嗅闻")
+    h = re.sub(r"(?<![A-Za-z])S(\d{1,3}|X)(?![A-Za-z])", r"$\1", h)
+    h = re.sub(r"支付(\d{1,3}|X)\$", r"支付$\1", h)
+    h = h.replace("治炼工", "冶炼工").replace("噢闻", "嗅闻").replace("当给地", "给当地")
     return h
 
 

@@ -152,15 +152,13 @@ function drawGrid(c, w, h, theme) {
   c.restore();
 }
 
-function copies(n, pad, fn) {
+// Project each node to a single canonical torus wrap nearest the camera center (zero 3x3 shadow clones at low zoom).
+function projectNode(n) {
   const u = unit();
-  const x = width / 2 + wrap(n.px - camX, 24) * u;
-  const y = height / 2 + wrap(n.py - camY, 25) * u;
-  for (let a = x - Math.floor((x + pad) / (24 * u)) * 24 * u; a < width + pad; a += 24 * u) {
-    for (let b = y - Math.floor((y + pad) / (25 * u)) * 25 * u; b < height + pad; b += 25 * u) {
-      fn(a, b);
-    }
-  }
+  return {
+    x: width / 2 + wrap(n.px - camX, 24) * u,
+    y: height / 2 + wrap(n.py - camY, 25) * u,
+  };
 }
 
 function rebuildLayout() {
@@ -237,7 +235,7 @@ function draw() {
   const u = unit();
   const theme = store.theme;
   const dark = theme === 'dark';
-  const macro = z < 0.45;
+  const lowZoom = z < 0.58;
   const near = z > 0.95;
 
   const ink = dark ? '#93C5FD' : theme === 'warm' ? '#134E4A' : '#1e3a5f';
@@ -266,11 +264,12 @@ function draw() {
   bg.drawImage(baseCanvas, 0, 0, width, height);
   c.clearRect(0, 0, width, height);
 
-  // Terrain watercolor washes
+  // Terrain watercolor washes (single canonical world projection)
   for (const grp of groups) {
-    copies(grp, Math.max(grp.w, grp.h) * u * 0.5, (x, y) => {
-      bg.drawImage(grp.tile, x - (grp.w * u) / 2, y - (grp.h * u) / 2, grp.w * u, grp.h * u);
-    });
+    const { x, y } = projectNode(grp);
+    const pad = Math.max(grp.w, grp.h) * u * 0.5;
+    if (x + pad < 0 || x - pad > width || y + pad < 0 || y - pad > height) continue;
+    bg.drawImage(grp.tile, x - (grp.w * u) / 2, y - (grp.h * u) / 2, grp.w * u, grp.h * u);
   }
 
   const occupied = [];
@@ -303,22 +302,31 @@ function draw() {
     return true;
   }
 
-  // Helper to draw a torus-wrapped edge segment
+  // Helper to draw a single canonical torus-aware edge segment (breaks cleanly at torus seam without cross-screen flylines)
   const drawEdgeSegment = (a, b, styleFn) => {
     if (!a || !b) return;
+    const pa = projectNode(a);
+    const pb = projectNode(b);
     const dx = wrap(b.px - a.px, 24) * u;
     const dy = wrap(b.py - a.py, 25) * u;
-    copies(a, Math.hypot(dx, dy) + 30, (x1, y1) => {
-      const x2 = x1 + dx;
-      const y2 = y1 + dy;
-      if (Math.max(x1, x2) < -40 || Math.min(x1, x2) > width + 40 || Math.max(y1, y2) < -40 || Math.min(y1, y2) > height + 40) return;
-      styleFn(x1, y1, x2, y2, dx, dy);
-    });
+    const segVisible = (x1, y1, x2, y2) =>
+      !(Math.max(x1, x2) < -40 || Math.min(x1, x2) > width + 40 || Math.max(y1, y2) < -40 || Math.min(y1, y2) > height + 40);
+    if (Math.hypot(pb.x - (pa.x + dx), pb.y - (pa.y + dy)) < 1) {
+      if (segVisible(pa.x, pa.y, pb.x, pb.y)) styleFn(pa.x, pa.y, pb.x, pb.y, dx, dy);
+    } else {
+      const x1b = pa.x + dx * 0.45;
+      const y1b = pa.y + dy * 0.45;
+      if (segVisible(pa.x, pa.y, x1b, y1b)) styleFn(pa.x, pa.y, x1b, y1b, dx * 0.45, dy * 0.45);
+      const x2a = pb.x - dx * 0.45;
+      const y2a = pb.y - dy * 0.45;
+      if (segVisible(x2a, y2a, pb.x, pb.y)) styleFn(x2a, y2a, pb.x, pb.y, dx * 0.45, dy * 0.45);
+    }
   };
 
   // 1. Base graph edges
   const seenUndirected = new Set();
   for (const e of drawEdges) {
+    if (lowZoom && e.type === 'star_stub') continue;
     const a = idsMap.get(e.from);
     const b = idsMap.get(e.to);
     if (!a || !b) continue;
@@ -368,25 +376,27 @@ function draw() {
         c.lineTo(x2, y2);
         c.strokeStyle = trailColor;
         c.globalAlpha = alpha;
-        c.lineWidth = 4.2;
+        c.lineWidth = lowZoom ? 3 : 4.2;
         c.lineCap = 'round';
         c.shadowColor = trailColor;
-        c.shadowBlur = 8;
+        c.shadowBlur = lowZoom ? 4 : 8;
         c.stroke();
-        // Midpoint directional arrow
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2;
-        const angle = Math.atan2(dy, dx);
-        c.shadowBlur = 0;
-        c.translate(mx, my);
-        c.rotate(angle);
-        c.fillStyle = '#fff';
-        c.beginPath();
-        c.moveTo(5, 0);
-        c.lineTo(-4, -4);
-        c.lineTo(-4, 4);
-        c.closePath();
-        c.fill();
+        // Midpoint directional arrow (when segment is long enough)
+        if (Math.hypot(dx, dy) >= 24) {
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          const angle = Math.atan2(dy, dx);
+          c.shadowBlur = 0;
+          c.translate(mx, my);
+          c.rotate(angle);
+          c.fillStyle = '#fff';
+          c.beginPath();
+          c.moveTo(5, 0);
+          c.lineTo(-4, -4);
+          c.lineTo(-4, 4);
+          c.closePath();
+          c.fill();
+        }
         c.restore();
       });
     }
@@ -410,9 +420,7 @@ function draw() {
     });
   }
 
-  // 4. Nodes (sort: current first, then direct adjacent exits of current, then visited, then others)
-  // #14 FIX: Direct adjacent exits of current location ALWAYS render (force=true) and current pin uses
-  // a compact reservation box so north exit (e.g., 649 -> 650) is NEVER swallowed!
+  // 4. Nodes (single canonical draw per node; low-zoom LOD hides unvisited fog/star pills cleanly)
   const directAdjacentOfCurrent = new Set(
     g.edges
       .filter((e) => e.from === currentId && (e.type === 'direct' || e.type === 'star_stub'))
@@ -429,86 +437,108 @@ function draw() {
     return rank(a) - rank(b);
   });
 
+  const renderedIds = [];
+  let renderedFogOrStars = 0;
+
   for (const n of orderedNodes) {
     const isHere = n.id === currentId;
     const isDirectNeighbor = directAdjacentOfCurrent.has(n.id);
     const isSelected = n.id === store.selectedNodeId;
+    const { x, y } = projectNode(n);
+    if (x < -48 || x > width + 48 || y < -48 || y > height + 48) continue;
+    const addHit = (rw = 24, rh = 16, hy = y) => hits.push({ n, x, y: hy, w: rw, h: rh });
 
-    copies(n, 48, (x, y) => {
-      if (x < -48 || x > width + 48 || y < -48 || y > height + 48) return;
-      const addHit = (rw = 24, rh = 16, hy = y) => hits.push({ n, x, y: hy, w: rw, h: rh });
-
-      if (!explored(n)) {
-        if (n.status === 'star_stub') {
-          let sx = x;
-          let sy = y;
-          if (n.origin === currentId) {
-            const signY = n.dir === 'N' ? -1 : n.dir === 'S' ? 1 : 0;
-            const signX = n.dir === 'E' ? 1 : n.dir === 'W' ? -1 : 0;
-            const minClear = 42;
-            if (signY) sy += signY * Math.max(0, minClear - 0.53 * u);
-            if (signX) sx += signX * Math.max(0, minClear - 0.53 * u);
-          }
-          if (!isDirectNeighbor && !reserve(sx, sy, 12, 12)) return;
-          circle(c, sx, sy, 13, paper, gold, 1.5);
-          drawLabel(c, '✳', sx, sy + 1, 15, gold, 700);
-          hits.push({ n, x: sx, y: sy, w: 16, h: 16 });
-        } else {
-          // adjacent_fog (#14: force=true when directly adjacent to current location!)
-          const drawn = drawPill(n.number, x, y, fogText, fogFill, fogText, true, isDirectNeighbor);
-          if (drawn) addHit(pillRadius(n.number) + 3, 15);
+    if (!explored(n)) {
+      // #4b Low-zoom LOD: hide unvisited fog pills & * stubs so they never pile onto the current pin
+      if (lowZoom) continue;
+      if (n.status === 'star_stub') {
+        let sx = x;
+        let sy = y;
+        if (n.origin === currentId) {
+          const signY = n.dir === 'N' ? -1 : n.dir === 'S' ? 1 : 0;
+          const signX = n.dir === 'E' ? 1 : n.dir === 'W' ? -1 : 0;
+          const minClear = 42;
+          if (signY) sy += signY * Math.max(0, minClear - 0.53 * u);
+          if (signX) sx += signX * Math.max(0, minClear - 0.53 * u);
         }
-        return;
-      }
-
-      // Explored node
-      c.save();
-      if (isHere) {
-        // #14 FIX: Compact current-location pin (height <= 30px above y, so North node at y - 96 NEVER collides!)
-        reserve(x, y, 28, 18);
-        c.shadowBlur = 16;
-        c.shadowColor = blue;
-        circle(c, x, y, 20, blue, '#ffffff', 2.6);
-        c.shadowBlur = 0;
-        drawLabel(c, n.number, x, y, 12.5, '#ffffff', 800);
-        // Small compass ring indicator
-        circle(c, x, y, 25, null, blue, 1.4);
-        addHit(26, 26);
+        if (!isDirectNeighbor && !reserve(sx, sy, 12, 12)) continue;
+        circle(c, sx, sy, 13, paper, gold, 1.5);
+        drawLabel(c, '✳', sx, sy + 1, 15, gold, 700);
+        hits.push({ n, x: sx, y: sy, w: 16, h: 16 });
+        renderedIds.push(n.id);
+        renderedFogOrStars++;
       } else {
-        if (n.past) c.globalAlpha = 0.45;
-        // #8 Distinct, cohesive color fill for visited nodes vs fog nodes
-        const fill = isSelected ? blue : visitedFill;
-        const textColor = isSelected ? '#ffffff' : ink;
-        const stroke = isSelected ? '#ffffff' : visitedStroke;
-        const showPill = !macro || near || isSelected || n.note || n.tags?.length || n.playersHere?.length;
-        if (showPill && drawPill(n.number, x, y, textColor, fill, stroke, false, isSelected || isDirectNeighbor)) {
-          addHit(pillRadius(n.number) + 2, 15);
-        } else {
-          circle(c, x, y, 6, visitedFill, visitedStroke, 1.8);
-          addHit(12, 12);
+        // adjacent_fog (#14: force=true at normal zoom when directly adjacent to current location!)
+        const drawn = drawPill(n.number, x, y, fogText, fogFill, fogText, true, isDirectNeighbor);
+        if (drawn) {
+          addHit(pillRadius(n.number) + 3, 15);
+          renderedIds.push(n.id);
+          renderedFogOrStars++;
         }
       }
+      continue;
+    }
 
-      // #9 Quick marker badge above node
-      const badge = markerBadgeText(n.tags, n.note);
-      if (badge && !macro) {
-        const by = isHere ? y - 34 : y - 24;
-        c.save();
-        c.font = '700 11px system-ui, "PingFang SC", sans-serif';
-        const tw = Math.min(96, c.measureText(badge).width + 12);
-        c.fillStyle = dark ? '#1e293b' : '#fffbeb';
-        c.strokeStyle = dark ? '#fbbf24' : '#d97706';
-        c.lineWidth = 1.1;
-        c.beginPath();
-        c.roundRect(x - tw / 2, by - 9, tw, 18, 9);
-        c.fill();
-        c.stroke();
-        drawLabel(c, badge, x, by, 10.5, dark ? '#fde68a' : '#92400e', 700);
-        c.restore();
+    // Explored node
+    c.save();
+    if (isHere) {
+      const r = lowZoom ? 14 : 20;
+      reserve(x, y, lowZoom ? 18 : 28, lowZoom ? 14 : 18);
+      c.shadowBlur = lowZoom ? 10 : 16;
+      c.shadowColor = blue;
+      circle(c, x, y, r, blue, '#ffffff', lowZoom ? 2 : 2.6);
+      c.shadowBlur = 0;
+      drawLabel(c, n.number, x, y, lowZoom ? 10.5 : 12.5, '#ffffff', 800);
+      circle(c, x, y, r + (lowZoom ? 4 : 5), null, blue, 1.4);
+      addHit(r + 6, r + 6);
+      renderedIds.push(n.id);
+    } else {
+      if (n.past) c.globalAlpha = 0.45;
+      // #8 Distinct, cohesive color fill for visited nodes vs fog nodes
+      const fill = isSelected ? blue : visitedFill;
+      const textColor = isSelected ? '#ffffff' : ink;
+      const stroke = isSelected ? '#ffffff' : visitedStroke;
+      const showPill = !lowZoom && (near || isSelected || n.note || n.tags?.length || n.playersHere?.length || true);
+      if (
+        (isSelected || showPill) &&
+        drawPill(n.number, x, y, textColor, fill, stroke, false, isSelected || (!lowZoom && isDirectNeighbor))
+      ) {
+        addHit(pillRadius(n.number) + 2, 15);
+      } else {
+        circle(c, x, y, isSelected ? 7.5 : 5.5, visitedFill, visitedStroke, 1.8);
+        addHit(12, 12);
       }
+      renderedIds.push(n.id);
+    }
 
+    // #9 Quick marker badge above node
+    const badge = markerBadgeText(n.tags, n.note);
+    if (badge && !lowZoom) {
+      const by = isHere ? y - 34 : y - 24;
+      c.save();
+      c.font = '700 11px system-ui, "PingFang SC", sans-serif';
+      const tw = Math.min(96, c.measureText(badge).width + 12);
+      c.fillStyle = dark ? '#1e293b' : '#fffbeb';
+      c.strokeStyle = dark ? '#fbbf24' : '#d97706';
+      c.lineWidth = 1.1;
+      c.beginPath();
+      c.roundRect(x - tw / 2, by - 9, tw, 18, 9);
+      c.fill();
+      c.stroke();
+      drawLabel(c, badge, x, by, 10.5, dark ? '#fde68a' : '#92400e', 700);
       c.restore();
-    });
+    }
+
+    c.restore();
+  }
+
+  // Expose lightweight render metrics for automated layout verification
+  if (wrapEl.value) {
+    wrapEl.value.dataset.zoom = String(Math.round(z * 100));
+    wrapEl.value.dataset.renderedCount = String(renderedIds.length);
+    wrapEl.value.dataset.uniqueCount = String(new Set(renderedIds).size);
+    wrapEl.value.dataset.fogOrStars = String(renderedFogOrStars);
+    wrapEl.value.dataset.trailSegments = String(trail.length);
   }
 }
 

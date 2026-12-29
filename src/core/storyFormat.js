@@ -67,20 +67,70 @@ export function classifyPointToken(word) {
  * - `继续` / `可以继续` -> `{ type: 'continue', text }` (#5)
  * - Standalone skill/resource mentions like `1点压制`, `2点强化`, `失去1点生命值` (#5, #13)
  */
-const POINT_RE = /(获\s*得|失\s*去|恢\s*复|减\s*少|支\s*付|花\s*费|消\s*耗|增\s*加)?\s*(?:\$(\d+|X)|(?<!\d)(\d{1,2}|\d+(?=\s*点)|X)\s*(?:点|个|枚)?\s*(任意技能|随机技能|技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命|金币))/;
+const POINT_RE = /(获\s*得|失\s*去|恢\s*复|减\s*少|支\s*付|花\s*费|消\s*耗|增\s*加)?(\s*)(?:\$(\d+|X)|(?<!\d)(\d{1,2}|\d+(?=\s*点)|X)\s*(?:点|个|枚)?\s*(任意技能|随机技能|技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命|金币))/;
 // Exclude pure narrative verb phrases after "继续" (e.g. 继续前行/继续前进/继续在.../不忍继续) while preserving mechanical rule prompts.
 const CONTINUE_RE = /可以继续|(?<!不忍)继续(?!前行|前进|上路|旅程|旅行|游戏|在|朝着|朝另一|沿着|享用|注视|哭泣|繁茂|讲课|烹饪|谈话|着|待在|与|投入|加码|对抗|从|向[东南西北](?!、)|将网格)/;
+// #7a Original-book skill-die branch groups ("移动/查看/接触", "帮助/获取") and standalone skill before "(NNN)" ("压制（054）")
+const SKILL_BRANCH_RE = /(?:移动|查看|接触|交流|帮助|协助|获取|压制)(?:\s*\/\s*(?:移动|查看|接触|交流|帮助|协助|获取|压制))+|(?:移动|查看|接触|交流|帮助|协助|获取|压制)(?=\s*[（(]\d{3,4}[）)])/;
 const TOKEN_RE = new RegExp(
-  POINT_RE.source + '|' + /\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}/.source + '|' + CONTINUE_RE.source,
+  POINT_RE.source + '|' + SKILL_BRANCH_RE.source + '|' + /\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}/.source + '|' + CONTINUE_RE.source,
   'g',
 );
 
-export function tokenizeHeading(text) {
-  return text.split(/(移动|查看|接触|交流|帮助|协助|获取|压制)/).filter(Boolean).map((word) =>
-    SKILL_WORD_TO_KEY[word]
-      ? { type: 'point', text: word, kind: 'skill', skill: SKILL_WORD_TO_KEY[word] }
-      : { type: 'text', text: word },
-  );
+function tokenizeSkillWords(segment) {
+  return segment
+    .split(/(移动|查看|接触|交流|帮助|协助|获取|压制)/)
+    .filter(Boolean)
+    .map((word) =>
+      SKILL_WORD_TO_KEY[word]
+        ? { type: 'skill-word', text: word, kind: 'skill', skill: SKILL_WORD_TO_KEY[word] }
+        : { type: 'text', text: word },
+    );
+}
+
+/**
+ * #7b Tokenize action heading: highlight printed card action verb in the storybook's skill color
+ * (e.g. "上浮" in blue for Move book), falling back to coloring explicit 6-skill keywords.
+ */
+export function tokenizeHeading(text, { book = null, printedVerb = '' } = {}) {
+  if (!text) return [];
+  const bookSkill = book && SKILL_META[book] ? book : null;
+  if (bookSkill && printedVerb) {
+    const stems = String(printedVerb)
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    let matchIdx = -1;
+    let matchStem = '';
+    for (const stem of stems) {
+      if (text.startsWith(stem)) {
+        matchIdx = 0;
+        matchStem = stem;
+        break;
+      }
+    }
+    if (matchIdx === -1) {
+      for (const stem of stems) {
+        const idx = text.indexOf(stem);
+        if (idx >= 0) {
+          matchIdx = idx;
+          matchStem = stem;
+          break;
+        }
+      }
+    }
+    if (matchIdx >= 0 && matchStem) {
+      const out = [];
+      if (matchIdx > 0) out.push(...tokenizeSkillWords(text.slice(0, matchIdx)));
+      out.push({ type: 'skill-word', text: matchStem, kind: 'skill', skill: bookSkill });
+      if (matchIdx + matchStem.length < text.length) {
+        out.push(...tokenizeSkillWords(text.slice(matchIdx + matchStem.length)));
+      }
+      return out;
+    }
+  }
+  return tokenizeSkillWords(text);
 }
 
 export function tokenizeStoryText(text, refs = {}) {
@@ -175,11 +225,28 @@ export function tokenizeStoryText(text, refs = {}) {
       continue;
     }
 
-    // 4. Semantic point badge: e.g. 获得1点强化 / 1点压制 / 失去1点生命值 (#5, #13)
+    // 3.5 #7a Skill-die branch groups ("移动/查看/接触") or standalone skill before "(NNN)"
+    if (
+      /^(?:移动|查看|接触|交流|帮助|协助|获取|压制)(?:\s*\/\s*(?:移动|查看|接触|交流|帮助|协助|获取|压制))*$/.test(part)
+    ) {
+      for (const seg of part.split(/(\s*\/\s*)/)) {
+        if (!seg) continue;
+        if (SKILL_WORD_TO_KEY[seg]) {
+          tokens.push({ type: 'skill-word', text: seg, kind: 'skill', skill: SKILL_WORD_TO_KEY[seg] });
+        } else {
+          tokens.push({ type: 'text', text: seg });
+        }
+      }
+      continue;
+    }
+
+    // 4. Semantic point badge: prefix verb stays plain text, badge wraps ONLY amount + skill/resource (#5, #13)
     const ptMatch = part.match(POINT_RE);
     if (ptMatch) {
-      const [, rawVerb = '', coin, amount = coin, target = '金币'] = ptMatch;
+      const [, rawVerb = '', verbSpace = '', coin, amount = coin, target = '金币'] = ptMatch;
       const verb = rawVerb.replace(/\s/g, '');
+      const prefixLen = rawVerb.length + verbSpace.length;
+      const coreText = part.slice(prefixLen);
       const cls = classifyPointToken(target);
       const bridge = tokens.at(-1);
       const prior = tokens.at(-2);
@@ -189,9 +256,12 @@ export function tokenizeStoryText(text, refs = {}) {
       // Only bare, coordinated amounts inherit. Explicit gains start a new phrase.
       const isLoss = verb ? /失去|减少|支付|花费|消耗/.test(verb)
         : Boolean(prior?.isLoss && (parallel || range));
+      if (prefixLen > 0) {
+        tokens.push({ type: 'text', text: part.slice(0, prefixLen) });
+      }
       tokens.push({
         type: 'point',
-        text: part,
+        text: coreText,
         verb,
         amount,
         target,

@@ -19,7 +19,6 @@ const BOOK_OPTIONS = [
   { key: 'overpower', label: '压制故事书', badge: '压制', color: 'var(--sk-overpower)', group: '技能书' },
   { key: 'depart', label: '离开故事书', badge: '离开', color: 'var(--sk-depart)', group: '其他' },
   { key: 'secrets', label: '秘密之书', badge: '秘密', color: 'var(--sk-secrets)', group: '其他' },
-  { key: 'card', label: '跨书查卡', badge: '查卡', color: '#7c3aed', group: '其他' },
 ];
 
 const current = computed(

@@ -48,10 +48,13 @@ test('#7 secret refs and headings keep real entry numbers and titles without art
   assert.ok(cardSt.candidates.every((c) => !c.heading.includes('点击确认展开')));
 });
 
-test('#8 & #9 sessionTrail tracks path order and quick markers attach to nodes', () => {
+test('#8 & #9 sessionTrail tracks adjacent steps, excludes manual jumps, and quick markers attach to nodes', () => {
   const ss = new SessionStore(new MemoryStorage());
   ss.createSession({ name: 'Trail Test' });
-  ss.movePlayerTo(649, { reason: 'opening_landing' });
+  ss.movePlayerTo(761, { reason: 'opening_landing' });
+  // Long-distance manual_set jump must NOT draw a cross-map diagonal flyline
+  ss.movePlayerTo(649, { reason: 'manual_set' });
+  // Real adjacent direct step MUST be tracked in sessionTrail
   ss.movePlayerTo(650, { reason: 'direct_move', dir: 'N', cost: 1 });
   ss.addQuickMarker(649, '构筑物:1296');
 

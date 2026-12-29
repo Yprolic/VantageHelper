@@ -57,6 +57,22 @@ const lookRegion = computed(() => {
   return store.db.getLocation(n)?.region || null;
 });
 
+const needsOpeningGuide = computed(
+  () => store.currentLocId == null && !store.activeSession?.ending,
+);
+
+const activePrintedVerb = computed(() => {
+  if (selectedMeta.value?.printedVerb) return selectedMeta.value.printedVerb;
+  if (revealedEntry.value && store.db) return store.db.getPrintedVerb?.(revealedEntry.value) || '';
+  return '';
+});
+
+const revealButtonLabel = computed(() => {
+  if (String(selectedMeta.value?.cost) === '0') return '无需投骰 · 揭示正文';
+  if (selectedMeta.value?.cost == null) return '已核对费用 · 揭示正文';
+  return '掷骰完成 · 揭示正文';
+});
+
 const destinationChoices = computed(() => {
   const e = revealedEntry.value;
   if (!e || !store.db) return [];
@@ -205,7 +221,7 @@ function toggleChoice(idx) {
       />
       <button type="submit" class="primary">查询</button>
     </form>
-    <p class="muted-note">选择故事书并输入编号（或切换至「跨书查卡」）。费用与正文分阶段揭示。</p>
+    <p class="muted-note">选择故事书并输入编号，费用与正文按规则分阶段揭示。</p>
 
     <section v-if="store.currentLocId != null" class="card-box">
       <div class="row" style="justify-content: space-between; margin-bottom: 8px">
@@ -226,9 +242,21 @@ function toggleChoice(idx) {
           ↶ 撤销移动
         </button>
       </div>
+      <form class="row" style="margin-top: 10px" @submit.prevent="submitLocate">
+        <input
+          v-model="locateInput"
+          style="flex: 1"
+          placeholder="手动登记已抵达地点编号"
+          inputmode="numeric"
+          maxlength="4"
+          required
+        />
+        <button type="submit">登记位置</button>
+      </form>
     </section>
 
-    <section class="card-box">
+    <!-- #2 Prominent opening guide ONLY before first landing; auto-hidden once landed or archived -->
+    <section v-if="needsOpeningGuide" class="card-box opening-guide-card">
       <div class="row" style="justify-content: space-between; margin-bottom: 8px">
         <strong>开局指引（000 → 001 → 逃生舱）</strong>
       </div>
@@ -262,13 +290,16 @@ function toggleChoice(idx) {
       </form>
     </section>
 
-    <div class="row">
+    <div class="row ref-footer-row">
       <button type="button" class="ghost" style="flex: 1" @click="store.openPdf('world', 1)">万境之书 PDF ↗</button>
       <button type="button" class="ghost" style="flex: 1" @click="store.openPdf('rulebook', 1)">中文规则书 PDF ↗</button>
     </div>
+    <div v-if="!needsOpeningGuide" class="row" style="margin-top: 8px; justify-content: flex-end">
+      <button type="button" class="ghost tiny-ref" @click="store.openOpeningGuide(0)">回看开局参考</button>
+    </div>
   </div>
 
-  <!-- L1_BRANCH: Show real headings (#12b) -->
+  <!-- L1_BRANCH: Show real headings (#12b, #7b) -->
   <div v-else-if="s.stage === 'L1_BRANCH'" class="reader-section">
     <div class="entry-head">
       <h3 class="panel-title" style="margin: 0">确认条目 · {{ displayEntryNumber }}</h3>
@@ -294,7 +325,12 @@ function toggleChoice(idx) {
         </div>
         <!-- #12b Always display real action heading in L1 -->
         <div class="branch-heading">
-          <StoryTokens heading :text="c.heading || `行动 ${j + 1}`" />
+          <StoryTokens
+            heading
+            :book="c.book"
+            :printed-verb="c.printedVerb"
+            :text="c.heading || `行动 ${j + 1}`"
+          />
         </div>
       </button>
     </div>
@@ -302,149 +338,154 @@ function toggleChoice(idx) {
     <button type="button" class="ghost" style="margin-top: 10px" @click="store.resetReader()">取消查阅</button>
   </div>
 
-  <!-- L2_COST: Show Action Heading BEFORE rolling dice (#10) -->
-  <div v-else-if="s.stage === 'L2_COST'" class="reader-section">
-    <div class="entry-head">
-      <strong class="entry-num">{{ displayEntryNumber }}</strong>
-      <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
-      <span class="skill-pill" :style="{ '--sk-color': bookMeta.color }">{{ actionLabel }}</span>
-      <span v-if="selectedMeta?.directionLabel" class="dir-tag">{{ selectedMeta.directionLabel }}</span>
+  <!-- L2_COST -> L3_RESULT with restored aa51135 origami seal & book-open unfold transition -->
+  <Transition v-else name="book-reveal" mode="out-in">
+    <!-- L2_COST: Show Action Heading BEFORE rolling dice (#10) + aa51135 folded seal -->
+    <div v-if="s.stage === 'L2_COST'" :key="'L2:' + s.selectedUid" class="reader-section sealed-stage">
+      <div class="entry-head">
+        <strong class="entry-num">{{ displayEntryNumber }}</strong>
+        <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
+        <span class="skill-pill" :style="{ '--sk-color': bookMeta.color }">{{ actionLabel }}</span>
+        <span v-if="selectedMeta?.directionLabel" class="dir-tag">{{ selectedMeta.directionLabel }}</span>
+      </div>
+
+      <!-- #10 Action title shown clearly BEFORE rolling dice (#7b book-color verb) -->
+      <div v-if="selectedMeta?.heading" class="l2-action-title" :style="{ '--sk-color': bookMeta.color }">
+        <span class="action-verb-tag">{{ actionLabel }}</span>
+        <strong>
+          <StoryTokens heading :book="s.book" :printed-verb="activePrintedVerb" :text="selectedMeta.heading" />
+        </strong>
+      </div>
+
+      <CostStrip :cost="selectedMeta?.cost" />
+
+      <div class="seal" role="region" aria-label="封印结果，掷骰后展开">
+        <i></i><i></i><i></i><i></i>
+        <div class="orbit" aria-hidden="true">✧</div>
+        <button type="button" class="reveal-btn" @click="store.revealStoryResult()">
+          <svg viewBox="0 0 24 24" class="seal-die-svg" aria-hidden="true">
+            <path d="M12 2 22 7v10l-10 5-10-5V7ZM2 7l10 5 10-5M12 12v10M7 13v.6m9-1v.6m3 1v.6M12 7v.6" />
+          </svg>
+          <span>{{ revealButtonLabel }}</span>
+        </button>
+      </div>
+
+      <div class="row" style="margin-top: 10px; justify-content: space-between">
+        <button type="button" class="ghost" @click="store.resetReader()">↶ 误点撤销（不记入日志）</button>
+        <button v-if="s.candidates.length > 1" type="button" class="ghost" @click="store.backToL1()">重选分支</button>
+      </div>
     </div>
 
-    <!-- #10 Action title shown clearly BEFORE rolling dice -->
-    <div v-if="selectedMeta?.heading" class="l2-action-title" :style="{ '--sk-color': bookMeta.color }">
-      <span class="action-verb-tag">{{ actionLabel }}</span>
-      <strong><StoryTokens heading :text="selectedMeta.heading" /></strong>
-    </div>
+    <!-- L3_RESULT: Clear title/prose separation (#5), semantic highlighting (#5/#6/#7/#13), choice reveal (#15) -->
+    <div v-else-if="s.stage === 'L3_RESULT' && revealedEntry" :key="'L3:' + revealedEntry.uid" class="reader-section revealed-stage">
+      <div class="entry-head">
+        <strong class="entry-num">{{ displayEntryNumber }}</strong>
+        <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
+        <span v-if="selectedMeta?.cost != null" class="cost-mini" :title="selectedMeta.costHint">
+          费 {{ selectedMeta.cost }}
+        </span>
+        <span class="skill-pill" :style="{ '--sk-color': bookMeta.color }">{{ actionLabel }}</span>
+        <span v-if="revealedEntry.direction" class="dir-tag">
+          {{ DIR_LABELS[revealedEntry.direction] || revealedEntry.direction }}
+        </span>
+      </div>
 
-    <CostStrip :cost="selectedMeta?.cost" />
+      <article class="prose-card">
+        <!-- #5 Clear visual header & divider between title and body (#7b book-color verb) -->
+        <header v-if="revealedEntry.heading" class="prose-header" :style="{ '--sk-color': bookMeta.color }">
+          <span class="prose-verb">{{ actionLabel }}</span>
+          <h4 class="prose-title">
+            <StoryTokens heading :book="revealedEntry.book" :printed-verb="activePrintedVerb" :text="revealedEntry.heading" />
+          </h4>
+        </header>
 
-    <div class="seal-box">
-      <div class="seal-hint">结果正文已封印，完成桌面投骰后再揭示</div>
-      <button type="button" class="primary reveal-btn" @click="store.revealStoryResult()">
-        {{
-          String(selectedMeta?.cost) === '0'
-            ? '无需投骰 · 揭示正文'
-            : selectedMeta?.cost == null
-              ? '已核对费用 · 揭示正文'
-              : '掷骰完成 · 揭示正文'
-        }}
-      </button>
-    </div>
+        <!-- #15 Interactive two-stage "选择一项" rendering -->
+        <div v-if="choiceBlock" class="prose-body">
+          <p v-if="choiceBlock.intro" class="prose-intro">
+            <StoryTokens :text="choiceBlock.intro" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+          </p>
 
-    <div class="row" style="margin-top: 10px; justify-content: space-between">
-      <button type="button" class="ghost" @click="store.resetReader()">↶ 误点撤销（不记入日志）</button>
-      <button v-if="s.candidates.length > 1" type="button" class="ghost" @click="store.backToL1()">重选分支</button>
-    </div>
-  </div>
-
-  <!-- L3_RESULT: Clear title/prose separation (#5), semantic highlighting (#5/#6/#7/#13), choice reveal (#15) -->
-  <div v-else-if="s.stage === 'L3_RESULT' && revealedEntry" class="reader-section">
-    <div class="entry-head">
-      <strong class="entry-num">{{ displayEntryNumber }}</strong>
-      <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
-      <span v-if="selectedMeta?.cost != null" class="cost-mini" :title="selectedMeta.costHint">
-        费 {{ selectedMeta.cost }}
-      </span>
-      <span class="skill-pill" :style="{ '--sk-color': bookMeta.color }">{{ actionLabel }}</span>
-      <span v-if="revealedEntry.direction" class="dir-tag">
-        {{ DIR_LABELS[revealedEntry.direction] || revealedEntry.direction }}
-      </span>
-    </div>
-
-    <article class="prose-card">
-      <!-- #5 Clear visual header & divider between title and body -->
-      <header v-if="revealedEntry.heading" class="prose-header" :style="{ '--sk-color': bookMeta.color }">
-        <span class="prose-verb">{{ actionLabel }}</span>
-        <h4 class="prose-title"><StoryTokens heading :text="revealedEntry.heading" /></h4>
-      </header>
-
-      <!-- #15 Interactive two-stage "选择一项" rendering -->
-      <div v-if="choiceBlock" class="prose-body">
-        <p v-if="choiceBlock.intro" class="prose-intro">
-          <StoryTokens :text="choiceBlock.intro" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
-        </p>
-
-        <div class="choice-header-bar">
-          <strong>{{ choiceBlock.instruction }}（点选揭示，再点收起）</strong>
-          <button type="button" class="ghost tiny-btn" @click="showAllChoices = !showAllChoices">
-            {{ showAllChoices ? '收起未选' : '展开全部' }}
-          </button>
-        </div>
-
-        <div class="interactive-choices">
-          <div
-            v-for="(item, idx) in choiceBlock.choices"
-            :key="idx"
-            class="interactive-choice-card"
-            :class="{ revealed: showAllChoices || revealedChoiceIndexes.has(idx) }"
-          >
-            <button
-              type="button"
-              class="choice-prompt-btn"
-              :aria-expanded="showAllChoices || revealedChoiceIndexes.has(idx)"
-              @click="toggleChoice(idx)"
-            >
-              <span class="choice-index">{{ idx + 1 }}</span>
-              <span class="choice-prompt-text">
-                <StoryTokens :text="item.prompt" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
-              </span>
-              <span class="choice-state">
-                {{ showAllChoices || revealedChoiceIndexes.has(idx) ? '已揭示' : '点此选择 →' }}
-              </span>
+          <div class="choice-header-bar">
+            <strong>{{ choiceBlock.instruction }}（点选揭示，再点收起）</strong>
+            <button type="button" class="ghost tiny-btn" @click="showAllChoices = !showAllChoices">
+              {{ showAllChoices ? '收起未选' : '展开全部' }}
             </button>
-            <div v-if="showAllChoices || revealedChoiceIndexes.has(idx)" class="choice-outcome">
-              <StoryTokens :text="item.outcome" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+          </div>
+
+          <div class="interactive-choices">
+            <div
+              v-for="(item, idx) in choiceBlock.choices"
+              :key="idx"
+              class="interactive-choice-card"
+              :class="{ revealed: showAllChoices || revealedChoiceIndexes.has(idx) }"
+            >
+              <button
+                type="button"
+                class="choice-prompt-btn"
+                :aria-expanded="showAllChoices || revealedChoiceIndexes.has(idx)"
+                @click="toggleChoice(idx)"
+              >
+                <span class="choice-index">{{ idx + 1 }}</span>
+                <span class="choice-prompt-text">
+                  <StoryTokens :text="item.prompt" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+                </span>
+                <span class="choice-state">
+                  {{ showAllChoices || revealedChoiceIndexes.has(idx) ? '已揭示' : '点此选择 →' }}
+                </span>
+              </button>
+              <div v-if="showAllChoices || revealedChoiceIndexes.has(idx)" class="choice-outcome">
+                <StoryTokens :text="item.outcome" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+              </div>
             </div>
           </div>
+          <p v-if="choiceBlock.outro && (showAllChoices || revealedChoiceIndexes.size)">
+            <StoryTokens :text="choiceBlock.outro" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+          </p>
         </div>
-        <p v-if="choiceBlock.outro && (showAllChoices || revealedChoiceIndexes.size)">
-          <StoryTokens :text="choiceBlock.outro" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
-        </p>
-      </div>
 
-      <!-- Standard prose -->
-      <div v-else class="prose-body">
-        <StoryTokens :text="revealedEntry.text" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
-      </div>
-    </article>
+        <!-- Standard prose -->
+        <div v-else class="prose-body">
+          <StoryTokens :text="revealedEntry.text" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+        </div>
+      </article>
 
-    <!-- Destination quick move buttons -->
-    <div v-if="destinationChoices.length" class="dest-list">
-      <button
-        v-for="(lid, j) in destinationChoices"
-        :key="lid"
-        type="button"
-        class="choice-btn dest-btn"
-        @click="handleRefClick({ refType: 'location', id: lid })"
-      >
-        <span>前往地点 · {{ String(j + 1).padStart(2, '0') }}</span>
-        <strong>{{ formatLocNumber(lid) }} →</strong>
-      </button>
-    </div>
-
-    <div class="row" style="margin-top: 10px; justify-content: space-between">
-      <button
-        v-if="store.db.getPdfs().some(p => p.code === revealedEntry.book)"
-        type="button"
-        class="ghost"
-        @click="store.openPdf(revealedEntry.book, revealedEntry.page)"
-      >
-        校对原书 · 第 {{ revealedEntry.page || 1 }} 页{{ revealedEntry.page_source === 'inferred' ? '（推算）' : '' }}
-      </button>
-      <div class="row">
+      <!-- Destination quick move buttons -->
+      <div v-if="destinationChoices.length" class="dest-list">
         <button
-          v-if="!store.isHistoryRead && s.committedEventId"
+          v-for="(lid, j) in destinationChoices"
+          :key="lid"
+          type="button"
+          class="choice-btn dest-btn"
+          @click="handleRefClick({ refType: 'location', id: lid })"
+        >
+          <span>前往地点 · {{ String(j + 1).padStart(2, '0') }}</span>
+          <strong>{{ formatLocNumber(lid) }} →</strong>
+        </button>
+      </div>
+
+      <div class="row" style="margin-top: 10px; justify-content: space-between">
+        <button
+          v-if="store.db.getPdfs().some(p => p.code === revealedEntry.book)"
           type="button"
           class="ghost"
-          @click="store.undoLastEvent(s.committedEventId)"
+          @click="store.openPdf(revealedEntry.book, revealedEntry.page)"
         >
-          撤销此步
+          校对原书 · 第 {{ revealedEntry.page || 1 }} 页{{ revealedEntry.page_source === 'inferred' ? '（推算）' : '' }}
         </button>
-        <button type="button" class="primary" @click="store.resetReader()">继续查书</button>
+        <div class="row">
+          <button
+            v-if="!store.isHistoryRead && s.committedEventId"
+            type="button"
+            class="ghost"
+            @click="store.undoLastEvent(s.committedEventId)"
+          >
+            撤销此步
+          </button>
+          <button type="button" class="primary" @click="store.resetReader()">继续查书</button>
+        </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <style scoped>
@@ -595,22 +636,173 @@ function toggleChoice(idx) {
   color: #fff;
   background: var(--sk-color);
 }
-.seal-box {
-  border: 1px dashed var(--border);
-  border-radius: 12px;
-  padding: 20px 14px;
-  text-align: center;
-  background: var(--shade);
-  margin: 12px 0;
-}
-.seal-hint {
-  font-size: 13px;
+.tiny-ref {
+  font-size: 12px;
+  padding: 3px 9px;
   color: var(--muted);
-  margin-bottom: 12px;
+}
+
+/* Restored aa51135 origami folded seal & 3-theme reveal animation */
+.sealed-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.seal {
+  flex: 1 1 auto;
+  min-height: 220px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 10px 0 4px;
+  background: linear-gradient(120deg, #f3e8d1, #fcf6e8 66%, #eee1cb);
+  box-shadow:
+    0 12px 22px rgba(105, 69, 36, 0.13),
+    0 3px 5px rgba(85, 56, 32, 0.22),
+    inset 0 0 14px rgba(160, 120, 68, 0.15);
+  border: 1px solid rgba(200, 172, 130, 0.38);
+  overflow: hidden;
+  border-radius: 10px;
+}
+.seal i {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(1px 2px 2px rgba(129, 84, 49, 0.33));
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+}
+.seal i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(165deg, #fffaf0, #f3e9d5);
+  clip-path: polygon(0 0, 100% 0, 58% 40%, 50% 42%, 44% 40%);
+}
+.seal i:nth-child(2)::before {
+  transform: rotate(180deg);
+  background: linear-gradient(165deg, #eee0c7, #fff9e9 38%, #dac5a7);
+}
+.seal i:nth-child(3)::before {
+  clip-path: polygon(100% 0, 89% 2%, 29% 46%, 28% 52%, 89% 98%, 100% 100%);
+  background: linear-gradient(100deg, #e7d5b9, #fff9eb 51%, #f4ead7 97%, #eadcc3);
+}
+.seal i:nth-child(4) {
+  filter: drop-shadow(2px 5px 5px rgba(104, 68, 35, 0.35));
+}
+.seal i:nth-child(4)::before {
+  clip-path: polygon(0 0, 11% 2%, 77% 48%, 77% 52%, 11% 98%, 0 100%);
+  background: linear-gradient(75deg, #e9dac1, #fbf5e6 28%, #f5ebd7 88%, #fffbed);
+}
+.orbit {
+  display: none;
+  pointer-events: none;
+  transition: transform 0.2s ease, opacity 0.2s ease;
 }
 .reveal-btn {
-  padding: 10px 20px;
-  font-size: 14.5px;
+  position: relative;
+  z-index: 2;
+  padding: 10px 18px;
+  font-size: 15px;
+  font-weight: 700;
+  gap: 8px;
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--border);
+  box-shadow:
+    0 6px 14px rgba(110, 71, 37, 0.22),
+    0 1px 3px rgba(112, 70, 26, 0.2);
+}
+.seal-die-svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root:not([data-theme='warm']) .seal i {
+  display: none;
+}
+:root[data-theme='light'] .seal {
+  background: linear-gradient(90deg, transparent 46%, #e3efff 46% 54%, transparent 54%), #f8fbff;
+  border: 1px dashed #77a4d7;
+  box-shadow: none;
+}
+:root[data-theme='dark'] .seal {
+  background: radial-gradient(circle, #18415a, #0f192f 64%);
+  border: 1px solid rgba(236, 193, 118, 0.44);
+  box-shadow: inset 0 0 32px rgba(7, 14, 32, 0.5);
+}
+:root[data-theme='dark'] .orbit {
+  display: grid;
+  place-items: center;
+  color: #fcd685;
+  position: absolute;
+  width: 66%;
+  max-width: 210px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgba(239, 195, 118, 0.47);
+  outline: 1px dashed rgba(236, 193, 118, 0.45);
+  outline-offset: 11px;
+  font-size: 56px;
+  padding-bottom: 26%;
+}
+:root[data-theme='dark'] .reveal-btn {
+  color: #fcd685;
+  border-color: rgba(236, 193, 118, 0.53);
+}
+
+/* Book-open / fold-peel reveal transition (L2 -> L3) */
+.book-reveal-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.book-reveal-leave-to {
+  opacity: 0;
+  transform: scale(0.985);
+}
+.book-reveal-leave-to .seal i:nth-child(1) {
+  transform: translateY(-28%);
+  opacity: 0;
+}
+.book-reveal-leave-to .seal i:nth-child(2) {
+  transform: translateY(28%);
+  opacity: 0;
+}
+.book-reveal-leave-to .seal i:nth-child(3) {
+  transform: translateX(28%);
+  opacity: 0;
+}
+.book-reveal-leave-to .seal i:nth-child(4) {
+  transform: translateX(-28%);
+  opacity: 0;
+}
+.book-reveal-leave-to .orbit {
+  transform: scale(1.22) rotate(18deg);
+  opacity: 0;
+}
+.book-reveal-enter-active {
+  animation: book-page-unfold 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top center;
+}
+@keyframes book-page-unfold {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(-7deg) translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seal i,
+  .orbit,
+  .book-reveal-leave-active,
+  .book-reveal-enter-active {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 .prose-card {
   border: 1px solid var(--border);

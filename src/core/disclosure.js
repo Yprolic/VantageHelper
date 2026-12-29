@@ -210,6 +210,7 @@ export class DisclosureController {
       direction: e.direction || '',
       directionLabel: e.direction ? DIR_LABELS[e.direction] || e.direction : '',
       isSecret: e.book === 'secrets',
+      printedVerb: this.dataStore.getPrintedVerb?.(e) || '',
       heading: entryHeading(e),
       hasCost: e.cost !== null && e.cost !== undefined && String(e.cost).trim() !== '',
     }));
@@ -237,6 +238,7 @@ export class DisclosureController {
 
     const only = entries[0];
     const hasCost = only.cost !== null && only.cost !== undefined && String(only.cost).trim() !== '';
+    const printedVerb = this.dataStore.getPrintedVerb?.(only) || '';
     if (hasCost) {
       this.state = {
         ...base,
@@ -244,6 +246,7 @@ export class DisclosureController {
         selectedUid: only.uid,
         selectedMeta: {
           uid: only.uid,
+          printedVerb,
           heading: entryHeading(only),
           direction: only.direction || '',
           directionLabel: only.direction ? DIR_LABELS[only.direction] || only.direction : '',
@@ -260,6 +263,7 @@ export class DisclosureController {
       selectedUid: only.uid,
       selectedMeta: {
         uid: only.uid,
+        printedVerb,
         heading: entryHeading(only),
         direction: only.direction || '',
         directionLabel: only.direction ? DIR_LABELS[only.direction] || only.direction : '',
@@ -288,6 +292,7 @@ export class DisclosureController {
     if (!entry) return this.state;
 
     const hasCost = entry.cost !== null && entry.cost !== undefined && String(entry.cost).trim() !== '';
+    const printedVerb = this.dataStore.getPrintedVerb?.(entry) || '';
     if (hasCost || this.state.source === 'depart_star') {
       this.state = {
         ...this.state,
@@ -297,6 +302,7 @@ export class DisclosureController {
         selectedUid: entry.uid,
         selectedMeta: {
           uid: entry.uid,
+          printedVerb,
           heading: entryHeading(entry),
           direction: entry.direction || '',
           directionLabel: entry.direction ? DIR_LABELS[entry.direction] || entry.direction : '',
@@ -316,6 +322,7 @@ export class DisclosureController {
       selectedUid: entry.uid,
       selectedMeta: {
         uid: entry.uid,
+        printedVerb,
         heading: entryHeading(entry),
         direction: entry.direction || '',
         directionLabel: entry.direction ? DIR_LABELS[entry.direction] || entry.direction : '',

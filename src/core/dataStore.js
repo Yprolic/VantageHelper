@@ -78,6 +78,20 @@ export class DataStore {
     return this._entryIndex.get(uid) || null;
   }
 
+  getPrintedVerb(entry) {
+    if (!entry) return '';
+    const card = this.getCard(entry.entry);
+    if (!card?.stories?.length) return '';
+    const byUid = card.stories.find(
+      (st) => st.event_uid === entry.uid && !(st.action_uid || '').startsWith('scene-action:'),
+    );
+    if (byUid?.action) return byUid.action;
+    const byBook = card.stories.filter(
+      (st) => st.book === entry.book && !(st.action_uid || '').startsWith('scene-action:'),
+    );
+    return byBook.length === 1 ? byBook[0].action || '' : '';
+  }
+
   lookupBookEntries(bookCode, entryNum) {
     const book = this.books[bookCode];
     if (!book) return [];

@@ -245,13 +245,34 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
   const stubCount = nodes.filter((n) => n.status === 'star_stub').length;
 
   // Build ordered travel trail for current session (#8)
+  // Exclude non-adjacent manual jumps and teleports so long-distance manual_set never draws cross-map flylines (#4c).
+  const stepPairs = new Set();
+  for (const e of edges) {
+    if (e.type === 'direct' || e.type === 'depart') {
+      stepPairs.add(`${e.from}->${e.to}`);
+      stepPairs.add(`${e.to}->${e.from}`);
+    }
+  }
+  const isAdjacentTrailStep = (fromId, toId, reason) => {
+    if (reason === 'direct_move' || reason === 'depart_star') return true;
+    if (reason === 'story_jump' || reason === 'opening_landing') return false;
+    if (stepPairs.has(`${fromId}->${toId}`)) return true;
+    const a = dataStore.getLocation(fromId)?.atlas;
+    const b = dataStore.getLocation(toId)?.atlas;
+    if (!a || !b || a.z !== b.z) return false;
+    return Math.hypot(wrap(b.x - a.x, 24), wrap(b.y - a.y, 25)) <= 1.5;
+  };
+
   const sessionTrail = [];
   if (session?.timeline?.length) {
     for (const ev of session.timeline) {
       if (ev.type === 'move' && ev.fromLocId != null && ev.toLocId != null && ev.fromLocId !== ev.toLocId) {
+        const fromId = Number(ev.fromLocId);
+        const toId = Number(ev.toLocId);
+        if (!isAdjacentTrailStep(fromId, toId, ev.reason || '')) continue;
         sessionTrail.push({
-          from: Number(ev.fromLocId),
-          to: Number(ev.toLocId),
+          from: fromId,
+          to: toId,
           dir: ev.dir || '',
           reason: ev.reason || '',
           playerId: ev.playerId || null,

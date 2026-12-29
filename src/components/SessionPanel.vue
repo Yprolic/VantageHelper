@@ -292,6 +292,10 @@ const TRACKER_META = [
       <button type="button" style="flex: 1" @click="store.importBackup()">导入 JSON 存档</button>
     </div>
 
+    <div v-if="store.currentLocId != null || session.ending" class="row" style="margin-top: 8px; justify-content: flex-end">
+      <button type="button" class="ghost tiny" @click="store.openOpeningGuide(0)">回看开局参考（只读）</button>
+    </div>
+
     <!-- New Session Modal -->
     <div v-if="showNewModal" class="modal-backdrop" @click.self="showNewModal = false">
       <div class="modal-card">

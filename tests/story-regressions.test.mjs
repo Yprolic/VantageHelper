@@ -66,17 +66,17 @@ test('corpus retains point, coin and choice coverage without logging story conte
   const data = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
   const texts = Object.values(data.books).flatMap((b) => Object.values(b.entries).map((e) => e.text));
   const bare =
-    /(?:获得|失去|恢复|减少|支付)\s*(?:\d+|X)\s*个?(?:任意技能|随机技能|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命)/g;
-  for (const [pattern, minimum] of [
-    [bare, 14],
-    [/\$\d+/g, 616],
+    /(?:获得|失去|恢复|减少|支付)\s*((?:\d+|X)\s*个?(?:任意技能|随机技能|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命))/g;
+  for (const [pattern, minimum, groupIdx] of [
+    [bare, 14, 1],
+    [/(\$\d+)/g, 616, 1],
   ]) {
     const rows = texts.filter((text) => text.match(pattern));
     assert.ok(rows.length >= minimum);
     assert.ok(
       rows.every((text) => {
         const points = tokenizeStoryText(text).filter((t) => t.type === 'point');
-        return text.match(pattern).every((m) => points.some((t) => t.text.includes(m)));
+        return [...text.matchAll(pattern)].every((m) => points.some((t) => t.text.includes(m[groupIdx])));
       }),
     );
   }
@@ -137,21 +137,60 @@ test('unlabelled offers keep common instructions separate and reject fragments',
   );
 });
 
-test('ranges inherit loss only for matching units and spaced verbs set their own sign', () => {
-  const points = tokenizeStoryText(
-    '支付$1到$2，获 得1强化。支 付1查看，否则失 去1生命。支付2强化到1生命。',
-  ).filter((t) => t.type === 'point');
+test('ranges inherit loss only for matching units and prefix verbs stay outside highlight pills', () => {
+  const all = tokenizeStoryText('支付$1到$2，获 得1强化。支 付1查看，否则失 去1生命。支付2强化到1生命。');
+  const points = all.filter((t) => t.type === 'point');
   assert.deepEqual(
     points.map((t) => t.isLoss),
     [true, true, false, true, true, true, false],
   );
   assert.equal(points[4].verb, '失去');
-  assert.equal(points[4].text, '失 去1生命');
+  assert.equal(points[4].text, '1生命');
+  assert.ok(all.some((t) => t.type === 'text' && t.text === '失 去'));
   assert.equal(
     tokenizeStoryText('9999查看').some((t) => t.type === 'point'),
     false,
   );
   assert.equal(tokenizeStoryText('失去1生命，获得示例和1时间').at(-1).isLoss, false);
+});
+
+test('round-1 polish: zero OCR coin S-misreads, clean take:650, printed-book dual coloring (#5/#6/#7)', () => {
+  const data = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
+  const liveEntries = Object.values(data.books).flatMap((b) =>
+    Object.values(b.lookup).flat().map((u) => b.entries[u]).filter(Boolean),
+  );
+  for (const e of liveEntries) {
+    for (const s of [e.heading || '', e.text || '']) {
+      assert.ok(!/(?<![A-Za-z])S(?:\d{1,3}|X)(?![A-Za-z])/.test(s), `OCR S-coin remained in ${e.uid}`);
+      assert.ok(!/支付(?:\d{1,3}|X)\$/.test(s), `reversed coin remained in ${e.uid}`);
+    }
+  }
+  // take:650 fixed title & $X coin token
+  const t650 = data.books.take.entries['story:take:0650:01'];
+  assert.equal(t650.heading, '假装对其进行安慰的同时，扒窃该智慧生物');
+  assert.ok(t650.text.includes('$X'));
+  const t650Toks = tokenizeStoryText(t650.text, t650.refs);
+  assert.ok(t650Toks.some((t) => t.type === 'text' && t.text === '获得'));
+  assert.ok(t650Toks.some((t) => t.type === 'point' && t.resource === 'coin' && t.text === '$X'));
+
+  // #7a Prose skill-die branch groups & standalone skill before (NNN)
+  const m649 = data.books.move.entries['story:move:0649:02'];
+  const m649Toks = tokenizeStoryText(m649.text, m649.refs);
+  const branchSkills = m649Toks.filter((t) => t.type === 'skill-word').map((t) => [t.text, t.skill]);
+  assert.deepEqual(branchSkills, [
+    ['移动', 'move'],
+    ['查看', 'look'],
+    ['接触', 'engage'],
+    ['帮助', 'help'],
+    ['获取', 'take'],
+    ['压制', 'overpower'],
+  ]);
+
+  // #7b Heading printed action verb colored by storybook skill color ("上浮" -> move)
+  const h649 = tokenizeHeading(m649.heading, { book: 'move', printedVerb: '上浮' });
+  assert.equal(h649[0].type, 'skill-word');
+  assert.equal(h649[0].text, '上浮');
+  assert.equal(h649[0].skill, 'move');
 });
 
 test('variant bulleted choice intros parse cleanly while plain reference lists stay unfolded', () => {

@@ -33,6 +33,9 @@ const CHARACTER_SKILLS = {
 const selectedCharacter = computed(() =>
   store.characters.find((c) => Number(c.id) === Number(currentCharId.value)) || null,
 );
+const isReadOnlyRef = computed(
+  () => store.currentLocId != null || store.activeSession?.status !== 'active',
+);
 </script>
 
 <template>
@@ -40,6 +43,7 @@ const selectedCharacter = computed(() =>
     <div class="guide-head">
       <span class="step-badge">{{ formatLocNumber(step) }}</span>
       <strong>{{ heading }}</strong>
+      <span v-if="isReadOnlyRef" class="readonly-pill">只读参考</span>
       <button type="button" class="ghost mini" @click="store.resetReader()">返回查书</button>
     </div>
 
@@ -457,5 +461,14 @@ h4 {
   font-size: 12px;
   color: var(--muted);
   font-weight: 600;
+}
+.readonly-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--shade);
+  color: var(--muted);
+  border: 1px solid var(--border);
 }
 </style>

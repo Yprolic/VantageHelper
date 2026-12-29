@@ -5,12 +5,18 @@ import { tokenizeHeading, tokenizeStoryText } from '@/core/storyFormat.js';
 const props = defineProps({
   text: { type: String, default: '' },
   heading: Boolean,
+  book: { type: String, default: '' },
+  printedVerb: { type: String, default: '' },
   refs: { type: Object, default: () => ({}) },
 });
 
 const emit = defineEmits(['ref-click']);
 
-const tokens = computed(() => props.heading ? tokenizeHeading(props.text) : tokenizeStoryText(props.text, props.refs));
+const tokens = computed(() =>
+  props.heading
+    ? tokenizeHeading(props.text, { book: props.book, printedVerb: props.printedVerb })
+    : tokenizeStoryText(props.text, props.refs),
+);
 
 function pointClass(tok) {
   const classes = ['tok-point'];
@@ -30,6 +36,8 @@ function pointClass(tok) {
       <template v-if="tok.type === 'text'">{{ tok.text }}</template>
 
       <span v-else-if="tok.type === 'continue'" class="tok-continue">{{ tok.text }}</span>
+
+      <span v-else-if="tok.type === 'skill-word'" class="tok-skill-word" :class="'pt-skill-' + tok.skill">{{ tok.text }}</span>
 
       <span v-else-if="tok.type === 'point'" :class="pointClass(tok)">{{ tok.text }}</span>
 
@@ -98,6 +106,14 @@ function pointClass(tok) {
   font-size: 0.94em;
 }
 
+/* #7a & #7b Printed-book style colored bold skill/action words (no heavy pill box) */
+.tok-skill-word {
+  font-weight: 800;
+  background: transparent !important;
+  padding: 0;
+  margin: 0;
+}
+
 /* 6 Skill Semantic Colors (#5, #13) */
 .pt-skill-move {
   color: var(--sk-move);
@@ -155,9 +171,6 @@ function pointClass(tok) {
 }
 :root[data-theme='dark'] .pt-res-health {
   color: #fda4af;
-}
-.tok-point.is-loss {
-  text-decoration: underline wavy rgba(220, 38, 38, 0.55);
 }
 
 .tok-range {
