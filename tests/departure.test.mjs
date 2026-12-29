@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DataStore } from '../public/core/dataStore.js';
-import { SessionStore, MemoryStorage } from '../public/core/sessionStore.js';
-import { DisclosureController } from '../public/core/disclosure.js';
-import { Departure } from '../public/core/departure.js';
+import { DataStore } from '../src/core/dataStore.js';
+import { SessionStore, MemoryStorage } from '../src/core/sessionStore.js';
+import { DisclosureController } from '../src/core/disclosure.js';
+import { Departure } from '../src/core/departure.js';
 import { CardState } from '../public/ui/locationCard.js';
 import { costBar } from '../public/ui/art.js';
-import { buildAtlasView, searchNodes } from '../public/core/atlasGraph.js';
+import { buildAtlasView, searchNodes } from '../src/core/atlasGraph.js';
 
 const db = new DataStore(JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url))));
 const source = Object.values(db.cards).find(

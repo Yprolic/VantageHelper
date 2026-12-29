@@ -1,0 +1,242 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue';
+import { useGameStore } from '@/stores/game.js';
+import { formatLocNumber } from '@/core/dataStore.js';
+import AtlasCanvas from './components/AtlasCanvas.vue';
+import LocationCardViewer from './components/LocationCardViewer.vue';
+import StoryReader from './components/StoryReader.vue';
+import ExploreLog from './components/ExploreLog.vue';
+import SessionPanel from './components/SessionPanel.vue';
+import ActionDock from './components/ActionDock.vue';
+
+const store = useGameStore();
+const searchQuery = ref('');
+const searchOpen = ref(false);
+
+const searchResults = computed(() => {
+  if (!searchQuery.value.trim()) return [];
+  return store.searchMap(searchQuery.value).slice(0, 12);
+});
+
+function pickSearchResult(node) {
+  searchQuery.value = '';
+  searchOpen.value = false;
+  store.selectedNodeId = node.id;
+  store.requestFly(node.id, 1.2, false);
+}
+
+onMounted(() => {
+  store.init();
+});
+</script>
+
+<template>
+  <!-- #3 Global SVG Filter for real-time physical-card brightness calibration (zero mutation of originals) -->
+  <svg width="0" height="0" style="position: absolute; pointer-events: none" aria-hidden="true">
+    <defs>
+      <filter id="vantage-card-filter" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="gamma" amplitude="1.03" exponent="0.68" offset="0.03" />
+          <feFuncG type="gamma" amplitude="1.00" exponent="0.69" offset="0.03" />
+          <feFuncB type="gamma" amplitude="0.93" exponent="0.72" offset="0.025" />
+        </feComponentTransfer>
+      </filter>
+    </defs>
+  </svg>
+
+  <div v-if="store.loadError" class="loading-screen">
+    <h2>数据加载失败</h2>
+    <p>{{ store.loadError }}</p>
+  </div>
+
+  <div v-else-if="!store.ready" class="loading-screen">
+    <p>正在加载《万境奇旅》星图与故事书数据…</p>
+  </div>
+
+  <div v-else class="app-shell">
+    <!-- Left / Top: Fixed-height Map Pane (#1 zero height jitter) -->
+    <main class="map-pane">
+      <AtlasCanvas />
+
+      <!-- Floating Top Header -->
+      <header class="map-header">
+        <strong class="brand">
+          <svg viewBox="0 0 24 24" class="brand-icon">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M17 6 14 14 7 18 10 10Z" />
+            <circle cx="12" cy="12" r="1" />
+          </svg>
+          万境奇旅
+        </strong>
+
+        <div class="finder-box">
+          <input
+            v-model="searchQuery"
+            placeholder="搜索编号 / 大区 / 标记"
+            @focus="searchOpen = true"
+            @blur="setTimeout(() => (searchOpen = false), 180)"
+          />
+          <div v-if="searchOpen && searchQuery.trim()" class="finder-dropdown">
+            <button
+              v-for="n in searchResults"
+              :key="n.id"
+              type="button"
+              class="finder-item"
+              @mousedown.prevent="pickSearchResult(n)"
+            >
+              <strong>{{ formatLocNumber(n.id) }}</strong>
+              <span v-if="n.region">大区 {{ n.region }}</span>
+              <span v-if="n.tags?.length" class="finder-tag">{{ n.tags[0] }}</span>
+            </button>
+            <div v-if="searchResults.length === 0" class="finder-empty">无匹配已探索节点</div>
+          </div>
+        </div>
+
+        <div class="seg">
+          <button type="button" :class="{ on: store.mode === 'session' }" @click="store.setMode('session')">
+            仅本局
+          </button>
+          <button type="button" :class="{ on: store.mode === 'global' }" @click="store.setMode('global')">
+            跨局叠加
+          </button>
+        </div>
+
+        <div class="seg">
+          <button type="button" :class="{ on: store.theme === 'warm' }" @click="store.setTheme('warm')">暖</button>
+          <button type="button" :class="{ on: store.theme === 'light' }" @click="store.setTheme('light')">亮</button>
+          <button type="button" :class="{ on: store.theme === 'dark' }" @click="store.setTheme('dark')">暗</button>
+        </div>
+      </header>
+
+      <LocationCardViewer />
+    </main>
+
+    <!-- Right / Bottom: Fixed-height Side Pane with Independent Scroll (#1, #16.5) -->
+    <aside class="side-pane">
+      <nav class="side-nav">
+        <button type="button" :class="{ on: store.activeTab === 'log' }" @click="store.setTab('log')">日志</button>
+        <button type="button" :class="{ on: store.activeTab === 'book' }" @click="store.setTab('book')">故事书</button>
+        <button type="button" :class="{ on: store.activeTab === 'session' }" @click="store.setTab('session')">
+          对局
+        </button>
+      </nav>
+
+      <div class="side-body">
+        <StoryReader v-if="store.activeTab === 'book'" />
+        <ExploreLog v-else-if="store.activeTab === 'log'" />
+        <SessionPanel v-else />
+      </div>
+
+      <footer v-if="store.activeTab === 'book' && store.openingState.step === null" class="side-footer">
+        <ActionDock />
+      </footer>
+    </aside>
+  </div>
+
+  <div v-if="store.toastMessage" class="toast-banner" role="status">
+    {{ store.toastMessage }}
+  </div>
+</template>
+
+<style scoped>
+.loading-screen {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.map-header {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.map-header > * {
+  pointer-events: auto;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+.brand-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.finder-box {
+  position: relative;
+  flex: 1 1 160px;
+  max-width: 240px;
+}
+
+.finder-box input {
+  width: 100%;
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.finder-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.finder-item {
+  justify-content: flex-start;
+  padding: 6px 8px;
+  font-size: 13px;
+  border: none;
+  background: transparent;
+}
+
+.finder-item:hover {
+  background: var(--shade);
+}
+
+.finder-tag {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.finder-empty {
+  padding: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+</style>

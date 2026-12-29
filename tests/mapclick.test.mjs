@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DataStore } from '../public/core/dataStore.js';
-import { Departure } from '../public/core/departure.js';
-import { SessionStore, MemoryStorage } from '../public/core/sessionStore.js';
-import { buildAtlasView, searchNodes } from '../public/core/atlasGraph.js';
-import { DisclosureController } from '../public/core/disclosure.js';
+import { DataStore } from '../src/core/dataStore.js';
+import { Departure } from '../src/core/departure.js';
+import { SessionStore, MemoryStorage } from '../src/core/sessionStore.js';
+import { buildAtlasView, searchNodes } from '../src/core/atlasGraph.js';
+import { DisclosureController } from '../src/core/disclosure.js';
 
 function fixture() {
   const edge = (destination) => ({ availability: 'direct_adjacent', destination, cost: 1 });

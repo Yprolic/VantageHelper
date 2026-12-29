@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Opening, matchRoll, openingId } from '../public/core/opening.js';
-import { DataStore } from '../public/core/dataStore.js';
-import { MemoryStorage, SessionStore } from '../public/core/sessionStore.js';
-import { buildAtlasView, searchNodes } from '../public/core/atlasGraph.js';
+import { Opening, matchRoll, openingId } from '../src/core/opening.js';
+import { DataStore } from '../src/core/dataStore.js';
+import { MemoryStorage, SessionStore } from '../src/core/sessionStore.js';
+import { buildAtlasView, searchNodes } from '../src/core/atlasGraph.js';
 
 const db = new DataStore(JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url))));
 const graph = (store) => buildAtlasView(db, store.getActiveSession(), store.state.globalAtlas);

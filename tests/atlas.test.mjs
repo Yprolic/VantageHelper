@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DataStore } from '../public/core/dataStore.js';
-import { SessionStore, MemoryStorage } from '../public/core/sessionStore.js';
-import { DisclosureController } from '../public/core/disclosure.js';
-import { buildAtlasView, searchNodes, wrap } from '../public/core/atlasGraph.js';
+import { DataStore } from '../src/core/dataStore.js';
+import { SessionStore, MemoryStorage } from '../src/core/sessionStore.js';
+import { DisclosureController } from '../src/core/disclosure.js';
+import { buildAtlasView, searchNodes, wrap } from '../src/core/atlasGraph.js';
 const raw = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
 const db = new DataStore(raw),
   cards = Object.values(raw.cards),
