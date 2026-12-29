@@ -60,8 +60,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    strictPort: false,
-    host: true,
+    strictPort: true,
+    host: process.env.TAURI_DEV_HOST || '127.0.0.1',
   },
   build: {
     outDir: 'dist',

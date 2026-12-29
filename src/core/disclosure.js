@@ -51,20 +51,25 @@ export function hasExtraActionHint(entry) {
   return Boolean(entry && EXTRA_ACTION_RE.test(entry.text || ''));
 }
 
-const SPOILER_HEADING_RE = /(?:获得|前往|失去|：|。)/;
-
 function safeHeadingForStage(entry) {
   if (entry.book === 'secrets') {
     return `秘密之书 · 条目 ${entry.entry}（点击确认展开）`;
   }
   const h = (entry.heading || '').trim();
   if (!h) return `条目 ${entry.entry}`;
-  // Downgrade OCR-misplaced result/reward sentences in heading at L1/L2 to prevent leaks
-  if (h.length > 35 && SPOILER_HEADING_RE.test(h)) {
-    return `分支 #${entry.occurrence || 1}（点击查看费用/正文）`;
-  }
-  if (/(?:获得.+?\(\d{3,4}\)|前往地点\d{3,4})/.test(h)) {
-    return `分支 #${entry.occurrence || 1}（点击查看费用/正文）`;
+  // Length and punctuation alone do not imply a spoiler. Some source headings
+  // start mid-sentence, duplicate body text or include explicit results.
+  const needsReview = (h.length > 35 && /获得|前往|失去|：|。/.test(h)) ||
+    /获得.+?\(\d{3,4}\)|前往地点\d{3,4}/.test(h);
+  if (!needsReview) return h;
+  const fragment = /^[。，、；）)]/.test(h) && /[。；].+/.test(h);
+  const result = /(?:获得|失去|前往|支付)[^。；]{0,30}(?:\d{3,4}|\d+\s*点|\$\d+)/.test(h);
+  const overlap = h.length >= 8 && /[。；]/.test(h) && Array.from(h).some((_, i) =>
+    i >= 7 && entry.text?.includes(h.slice(i - 7, i + 1)),
+  );
+  if (fragment || result || overlap) {
+    const action = BOOK_LABELS[entry.book]?.replace(/故事书$/, '') || '行动';
+    return action + ' · 选项 ' + (entry.occurrence || 1);
   }
   return h;
 }

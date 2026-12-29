@@ -1,12 +1,14 @@
 # 万境奇旅 · Vantage
 
-桌面与横屏平板 Web 辅助工具。使用 Node.js 22 或更新版本，无运行时包依赖。
+使用 Node.js 22+、Bun 1.5 和 Vue 3。开发时运行 `bun run dev`。本地生产预览运行以下命令。
 
-```sh
-npm start
-```
+~~~sh
+bun install --frozen-lockfile
+bun run build
+bun run start
+~~~
 
-打开 <http://127.0.0.1:8765>。可用 `PORT` 切换端口。默认读取项目根目录的 `tts_pack/`，也可以设置环境变量 `TTS_PACK_DIR` 指定其他目录。资源目录应包含 `cards/` 和 `assets/`，仅供本机读取。缺少资源时仍可用地图和结构化故事书。数据包含全文，请保留在私有环境。
+打开 <http://127.0.0.1:8765>。可用 PORT 更换端口。服务优先读取 TTS_PACK_DIR，其次是 dist/tts_pack，最后是仓库内的 tts_pack。
 
 ## 操作
 
@@ -21,9 +23,18 @@ npm start
 
 ## 验证与生成
 
-```sh
-npm test
-npm run layout
-```
+~~~sh
+bun run test
+bun run data
+bun run build:bundle
+bun run build:bundle:lite
+bun run smoke
+~~~
 
-地图元数据已随数据包生成，无须运行生成脚本即可启动。生成脚本使用 Python 3 标准库，接受原始 `app-data.json` 路径作为可选参数，默认幂等更新本地数据。原始 UID 保留用于存档兼容。部分 OCR 条目仅有 PDF 参考页，遇到歧义请核对纸质原书。
+smoke 使用已安装的 Chrome、独立临时浏览器配置和随机本地端口验证当前 dist。已有数据可直接使用。重建需要 Python 3.9+ 和完整资源包，可用 TTS_PACK_DIR 指定根目录。数据入口依次执行元数据转换、清洗和地图布局，在所有步骤通过后更新 public/data/app-data.json。保留原始 UID 以兼容存档。
+
+Tauri v2 通过 beforeBuildCommand 先运行 Vite，再复制资源。默认包含高清图，设置环境变量 BUNDLE_MODE=lite 可仅附带缩略图和配套媒体。两种模式都会重新生成 dist。原生构建还需要 Rust 及相应平台的开发工具。
+
+~~~sh
+bun run tauri build
+~~~

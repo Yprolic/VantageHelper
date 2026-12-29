@@ -9,11 +9,18 @@ const imgError = ref(false);
 
 const loc = computed(() => store.activeCardLocation);
 const mode = computed(() => store.cardMode);
-const imgSrc = computed(() => (loc.value?.image ? assetUrl(loc.value.image) : ''));
+const imgSrc = ref('');
+watch(() => loc.value?.id, () => {
+  const card = loc.value;
+  imgSrc.value = assetUrl(card?.image || card?.thumb);
+  imgError.value = !imgSrc.value;
+}, { immediate: true });
 
-watch(imgSrc, () => {
-  imgError.value = false;
-});
+function onImageError() {
+  const thumb = assetUrl(loc.value?.thumb);
+  if (thumb && imgSrc.value !== thumb) imgSrc.value = thumb;
+  else imgError.value = true;
+}
 
 function closeLarge() {
   store.cardExpandedId = null;
@@ -43,11 +50,11 @@ function toggleCompact() {
     <div v-if="mode !== 'compact'" class="card-art-wrap" @click="mode === 'small' && expandCurrent()">
       <img
         v-if="!imgError"
-        :src="imgSrc"
+        :key="imgSrc" :src="imgSrc"
         :alt="`地点 ${formatLocNumber(loc.id)} 原图`"
         class="vantage-card-img"
         :class="{ calibrated: store.cardFilterEnabled }"
-        @error="imgError = true"
+        @error="onImageError"
       />
       <div v-else class="art-fallback">原图暂不可用，请检查本地 tts_pack 资源</div>
     </div>

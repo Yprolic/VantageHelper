@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import AtlasCanvas from './components/AtlasCanvas.vue';
@@ -10,6 +10,7 @@ import SessionPanel from './components/SessionPanel.vue';
 import ActionDock from './components/ActionDock.vue';
 
 const store = useGameStore();
+const searchInput = ref(null);
 const searchQuery = ref('');
 const searchOpen = ref(false);
 
@@ -25,7 +26,22 @@ function pickSearchResult(node) {
   store.requestFly(node.id, 1.2, false);
 }
 
+function handleKey(event) {
+  if (event.key === 'Escape') {
+    store.cardExpandedId = null;
+    store.selectedNodeId = null;
+    searchInput.value?.blur();
+    searchOpen.value = false;
+  } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    store.cardExpandedId = null;
+    searchInput.value?.focus();
+  }
+}
+
+onBeforeUnmount(() => window.removeEventListener('keydown', handleKey));
 onMounted(() => {
+  window.addEventListener('keydown', handleKey);
   store.init();
 });
 </script>
@@ -71,6 +87,7 @@ onMounted(() => {
 
         <div class="finder-box">
           <input
+            ref="searchInput"
             v-model="searchQuery"
             placeholder="搜索编号 / 大区 / 标记"
             @focus="searchOpen = true"
@@ -112,7 +129,7 @@ onMounted(() => {
     </main>
 
     <!-- Right / Bottom: Fixed-height Side Pane with Independent Scroll (#1, #16.5) -->
-    <aside class="side-pane">
+    <aside class="side-pane" @pointerdown="store.cardExpandedId = null">
       <nav class="side-nav">
         <button type="button" :class="{ on: store.activeTab === 'log' }" @click="store.setTab('log')">日志</button>
         <button type="button" :class="{ on: store.activeTab === 'book' }" @click="store.setTab('book')">故事书</button>

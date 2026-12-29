@@ -5,11 +5,12 @@ Addresses ISSUES.md #6, #10, #12, #16 while preserving all 7166 original UIDs.
 """
 
 from pathlib import Path
+import sys
 import json
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_PATH = ROOT / "public/data/app-data.json"
+DATA_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "public/data/app-data.json"
 
 CHARACTER_NAMES = {
     1435: "朱尔斯，舰长",

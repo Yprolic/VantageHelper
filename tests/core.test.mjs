@@ -38,7 +38,7 @@ test('P0-2: Secrets book masks heading at L1 so puzzle answers never spoil', () 
   assert.ok(!st.candidates[0].heading.includes('1243'), 'secret reward leaked in L1 heading!');
 });
 
-test('P0-3: Multi-book card action lookup exposes ALL books for Mission 1586 & Item 0958', () => {
+test('Multi-book card lookup exposes all applicable actions', () => {
   const m1586 = store.lookupCardEntries(1586);
   const books1586 = new Set(m1586.map((e) => e.book));
   assert.ok(books1586.size >= 4, `expected >=4 books for 1586, got ${[...books1586]}`);

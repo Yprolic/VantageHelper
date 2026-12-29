@@ -5,8 +5,7 @@ import { DataStore } from '../src/core/dataStore.js';
 import { SessionStore, MemoryStorage } from '../src/core/sessionStore.js';
 import { DisclosureController } from '../src/core/disclosure.js';
 import { Departure } from '../src/core/departure.js';
-import { CardState } from '../public/ui/locationCard.js';
-import { costBar } from '../public/ui/art.js';
+import { costSummary } from '../src/core/art.js';
 import { buildAtlasView, searchNodes } from '../src/core/atlasGraph.js';
 
 const db = new DataStore(JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url))));
@@ -114,45 +113,14 @@ test('star exits keep the confirmation, sealed and result steps even with unavai
 });
 test('shared cost strip shows fixed counts, optional effort, free actions and unknown cost distinctly', () => {
   for (let n = 1; n <= 10; n++) {
-    const html = costBar(n);
-    assert.equal(html.match(/class="challenge-die"/g).length, n);
-    assert.ok(html.includes('投入 ' + n + ' 颗挑战骰'));
+    const { amount, prompt } = costSummary(n);
+    assert.equal(amount, n);
+    assert.ok(prompt.includes('投入 ' + n + ' 颗挑战骰'));
   }
-  assert.match(costBar('X'), /X · 自选骰数/);
-  assert.match(costBar(0), /0 · 无需投骰/);
-  assert.match(costBar(null), /费用待核对/);
-  assert.match(costBar(1, 9001), /1 颗挑战骰 · 前往 9001/);
-});
-test('location card opens once per arrival, respects manual collapse and forgets revoked visibility', () => {
-  const card = new CardState();
-  const player = { id: 'P', currentLocation: 9001 };
-  const visited = new Set([9001]);
-  const known = (id) => visited.has(id);
-  card.sync(player, known);
-  assert.equal(card.mode, 'small');
-  card.open(9002, known);
-  assert.equal(card.mode, 'small');
-  card.toggle();
-  assert.equal(card.mode, 'compact');
-  visited.add(9002);
-  player.currentLocation = 9002;
-  card.sync(player, known);
-  const ev = { type: 'move', id: 'one', fromLocId: 9001, toLocId: 9002, playerId: player.id };
-  card.arrive(ev, known);
-  assert.equal(card.mode, 'large');
-  card.close();
-  card.arrive(ev, known);
-  assert.equal(card.mode, 'small');
-  card.toggle();
-  card.sync(player, known);
-  assert.equal(card.mode, 'compact');
-  card.open(9001, known);
-  assert.equal(card.expanded, 9001);
-  visited.delete(9001);
-  card.sync(player, known);
-  assert.equal(card.mode, 'compact');
-  card.sync({ id: 'B', currentLocation: null }, known);
-  assert.equal(card.mode, 'hidden');
+  assert.match(costSummary('X').prompt, /X · 自选骰数/);
+  assert.match(costSummary(0).prompt, /0 · 无需投骰/);
+  assert.match(costSummary(null).prompt, /费用待核对/);
+  assert.ok(costSummary(1, 99999).direct);
 });
 
 test('all printed star directions have a matching sealed departure before the result', () => {

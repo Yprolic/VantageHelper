@@ -1,15 +1,16 @@
 <script setup>
 import { computed } from 'vue';
-import { tokenizeStoryText } from '@/core/storyFormat.js';
+import { tokenizeHeading, tokenizeStoryText } from '@/core/storyFormat.js';
 
 const props = defineProps({
   text: { type: String, default: '' },
+  heading: Boolean,
   refs: { type: Object, default: () => ({}) },
 });
 
 const emit = defineEmits(['ref-click']);
 
-const tokens = computed(() => tokenizeStoryText(props.text, props.refs));
+const tokens = computed(() => props.heading ? tokenizeHeading(props.text) : tokenizeStoryText(props.text, props.refs));
 
 function pointClass(tok) {
   const classes = ['tok-point'];
@@ -64,6 +65,11 @@ function pointClass(tok) {
 .story-tokens {
   line-height: 1.75;
   word-break: break-word;
+}
+
+.pt-res-coin {
+  background: #f8d675;
+  color: #573400;
 }
 
 .tok-continue {

@@ -1,20 +1,21 @@
 import { defineStore } from 'pinia';
-import { ref, computed, shallowRef } from 'vue';
-import { DataStore, BOOK_LABELS, formatLocNumber } from '@/core/dataStore.js';
-import { SessionStore } from '@/core/sessionStore.js';
-import { DisclosureController } from '@/core/disclosure.js';
-import { buildAtlasView, explored, findShortestPath, searchNodes } from '@/core/atlasGraph.js';
-import { Opening, openingId } from '@/core/opening.js';
-import { Departure } from '@/core/departure.js';
-import { skills } from '@/core/art.js';
-import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '@/platform/index.js';
+import { ref, computed, shallowRef, reactive } from 'vue';
+import { DataStore, BOOK_LABELS, formatLocNumber } from '../core/dataStore.js';
+import { SessionStore } from '../core/sessionStore.js';
+import { DisclosureController } from '../core/disclosure.js';
+import { buildAtlasView, explored, findShortestPath, searchNodes } from '../core/atlasGraph.js';
+import { Opening, openingId } from '../core/opening.js';
+import { Departure } from '../core/departure.js';
+import { skills } from '../core/art.js';
+import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '../platform/index.js';
 
 export const useGameStore = defineStore('game', () => {
   const ready = ref(false);
   const loadError = ref('');
 
   const db = shallowRef(null);
-  const sessionStore = new SessionStore();
+  // Track in-place edits to players and timelines even when object identity stays stable.
+  const sessionStore = reactive(new SessionStore());
   const reader = shallowRef(null);
   const opening = new Opening();
   const departure = shallowRef(null);
@@ -38,7 +39,21 @@ export const useGameStore = defineStore('game', () => {
 
   // Location card overlay state: 'hidden' | 'small' | 'compact' | 'large'
   const cardExpandedId = ref(null);
-  const cardCollapsed = ref(false);
+  const foldedPlayers = reactive(new Map());
+  const cardCollapsed = computed({
+    get() {
+      const id = activePlayer.value?.id;
+      return foldedPlayers.get(id) ?? (globalThis.sessionStorage?.getItem('vantage-card-folded:' + id) === 'yes');
+    },
+    set(value) {
+      const id = activePlayer.value?.id;
+      if (!id) return;
+      foldedPlayers.set(id, value);
+      const key = 'vantage-card-folded:' + id;
+      if (value) globalThis.sessionStorage?.setItem(key, 'yes');
+      else globalThis.sessionStorage?.removeItem(key);
+    },
+  });
   const lastArrivalEventId = ref(null);
 
   // Toast notification
@@ -486,7 +501,6 @@ export const useGameStore = defineStore('game', () => {
     if (cardExpandedId.value != null && !isKnown(cardExpandedId.value)) {
       cardExpandedId.value = null;
     }
-    bump();
     toast('已撤销上一步');
   }
 
@@ -516,6 +530,7 @@ export const useGameStore = defineStore('game', () => {
 
   function switchPlayer(id) {
     sessionStore.setActivePlayer(id);
+    cardExpandedId.value = null;
     resetReader();
     selectedNodeId.value = null;
     bump();
@@ -577,7 +592,7 @@ export const useGameStore = defineStore('game', () => {
 
   function addMemo(text) {
     if (!String(text || '').trim()) return;
-    sessionStore.addNote(text);
+    sessionStore.addManualNote(text);
     bump();
   }
 
@@ -635,9 +650,10 @@ export const useGameStore = defineStore('game', () => {
 
   function openPdf(bookCode, page = 1) {
     const pdf = db.value?.getPdfs().find((p) => p.code === bookCode);
-    if (!pdf) return toast('未找到对应的 PDF 资源');
+    page = Number.isSafeInteger(Number(page)) && Number(page) > 0 ? Number(page) : 1;
+    if (!pdf?.pdf) return toast('未找到对应的 PDF 资源');
     if (!window.confirm(`将打开《${pdf.title || bookCode}》第 ${page} 页，可能含未探索内容。确认查阅？`)) return;
-    openPdfDocument(pdf.file, page);
+    openPdfDocument(pdf.pdf, page);
   }
 
   function searchMap(query) {

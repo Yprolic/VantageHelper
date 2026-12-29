@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Zero-dependency static + read-only tts_pack asset server.
- * Serves Vite build output (dist/) when available, with fallback to public/.
+ * Serves Vite build output (dist/) with bundled assets preferred over source files.
  * Compatible with both `node server.mjs` and `bun server.mjs`.
  */
 import http from 'node:http';
@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
-const PUBLIC_DIR = path.join(__dirname, 'public');
-const SERVE_DIR = fs.existsSync(path.join(DIST_DIR, 'index.html')) ? DIST_DIR : PUBLIC_DIR;
+const SERVE_DIR = DIST_DIR;
+if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) throw new Error('Run bun run build first');
 const LOCAL_TTS_DIR = path.join(__dirname, 'tts_pack');
 const DIST_TTS_DIR = path.join(DIST_DIR, 'tts_pack');
 const TTS_PACK_DIR = path.resolve(
-  process.env.TTS_PACK_DIR || (fs.existsSync(LOCAL_TTS_DIR) ? LOCAL_TTS_DIR : DIST_TTS_DIR),
+  process.env.TTS_PACK_DIR || (fs.existsSync(DIST_TTS_DIR) ? DIST_TTS_DIR : LOCAL_TTS_DIR),
 );
 const PORT = Number(process.env.PORT || 8765);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -44,7 +44,7 @@ function safeResolve(rootDir, reqSubpath) {
   return full;
 }
 
-const server = http.createServer((req, res) => {
+export const server = http.createServer((req, res) => {
   let pathname;
   try {
     pathname = decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname);
@@ -97,7 +97,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Wanjing Helper listening on http://${HOST}:${PORT}`);
+  console.log(`Wanjing Helper listening on http://${HOST}:${server.address().port}`);
   console.log(`Serve dir: ${SERVE_DIR}`);
   console.log(`TTS pack dir: ${TTS_PACK_DIR}`);
 });

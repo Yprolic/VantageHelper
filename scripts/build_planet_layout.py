@@ -4,9 +4,8 @@ from pathlib import Path
 import json, collections, sys, re
 
 root = Path(__file__).resolve().parents[1] / "public/data"
-a = json.loads(
-    (Path(sys.argv[1]) if len(sys.argv) > 1 else root / "app-data.json").read_text()
-)
+data_path = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "app-data.json"
+a = json.loads(data_path.read_text(encoding="utf-8"))
 c = {int(k): v for k, v in a["cards"].items() if v["group"] == "location"}
 dirs = {"north": (0, -1), "east": (1, 0), "west": (-1, 0), "south": (0, 1)}
 surf = {i for i in c if 100 <= i <= 509 or 601 <= i <= 790}
@@ -255,6 +254,6 @@ assert (
     sum("mergedNumber" in e for e in depart) == 27
     and sum("page" in e for e in depart) == 32
 )
-(root / "app-data.json").write_text(
-    json.dumps(a, ensure_ascii=False, separators=(",", ":"))
+data_path.write_text(
+    json.dumps(a, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
 )

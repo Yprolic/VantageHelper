@@ -13,12 +13,17 @@ Fixes in v2:
 - Cleans OCR noise prefixes in headings and preserves `dice_slots` / `boost_slots` on cards.
 """
 import json
+import os
+import subprocess
+import sys
+import tempfile
 import re
 from pathlib import Path
 
-TTS_ROOT = Path("/vol1/@appshare/fn-deepseek-harness/万境之旅/tts_pack")
+ROOT = Path(__file__).resolve().parents[1]
+TTS_ROOT = Path(os.environ.get("TTS_PACK_DIR") or ROOT / "tts_pack")
 META_DIR = TTS_ROOT / "meta"
-OUT_DIR = Path("/vol1/@appdata/trim.hermes/workspace/wanjing-helper/public/data")
+OUT_DIR = ROOT / "public/data"
 OUT_FILE = OUT_DIR / "app-data.json"
 
 BOOK_ORDER = ["move", "look", "engage", "help", "take", "overpower", "depart", "secrets", "card-action"]
@@ -308,6 +313,10 @@ def main():
             "description": (c.get("description") or "").strip(),
             "dice_slots": c.get("dice_slots") or [],
             "boost_slots": c.get("boost_slots") or [],
+            "initial_reinforcement": c.get("initial_reinforcement"),
+            "orientation": c.get("orientation"),
+            "image_width": c.get("image_width"),
+            "image_height": c.get("image_height"),
             "image": c.get("image") or f"cards/{c['number']}.jpg",
             "thumb": c.get("thumb") or f"thumbs/{c['number']}.jpg",
             "stories": clean_stories,
@@ -394,8 +403,13 @@ def main():
     }
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    with open(OUT_FILE, "w", encoding="utf-8") as f:
-        json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
+    # Publish only after all passes succeed, including layout integrity checks.
+    with tempfile.TemporaryDirectory(dir=OUT_DIR) as tmp:
+        staged = Path(tmp) / OUT_FILE.name
+        staged.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        for script in ("clean_app_data.py", "build_planet_layout.py"):
+            subprocess.run([sys.executable, ROOT / "scripts" / script, staged], check=True)
+        staged.replace(OUT_FILE)
 
     size_mb = OUT_FILE.stat().st_size / (1024 * 1024)
     print(f"Built {OUT_FILE} ({size_mb:.2f} MB)")

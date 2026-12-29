@@ -34,6 +34,7 @@ const SKILL_WORD_TO_KEY = {
 };
 
 const RESOURCE_WORD_TO_KIND = {
+  金币: 'coin',
   强化: 'boost',
   时间: 'time',
   士气: 'morale',
@@ -66,8 +67,19 @@ export function classifyPointToken(word) {
  * - `继续` / `可以继续` -> `{ type: 'continue', text }` (#5)
  * - Standalone skill/resource mentions like `1点压制`, `2点强化`, `失去1点生命值` (#5, #13)
  */
-const TOKEN_RE =
-  /(\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}|(?:获得|失去|恢复|减少|支付)?\s*(?:\d+|X)\s*点(?:任意技能|随机技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命)|可以继续|继续)/g;
+const POINT_RE = /(获得|失去|恢复|减少|支付|花费|消耗|增加)?\s*(?:\$(\d+|X)|(\d+|X)\s*(?:点|个|枚)?\s*(任意技能|随机技能|技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命|金币))/;
+const TOKEN_RE = new RegExp(
+  POINT_RE.source + '|' + /\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}|可以继续|继续/.source,
+  'g',
+);
+
+export function tokenizeHeading(text) {
+  return text.split(/(移动|查看|接触|交流|帮助|协助|获取|压制)/).filter(Boolean).map((word) =>
+    SKILL_WORD_TO_KEY[word]
+      ? { type: 'point', text: word, kind: 'skill', skill: SKILL_WORD_TO_KEY[word] }
+      : { type: 'text', text: word },
+  );
+}
 
 export function tokenizeStoryText(text, refs = {}) {
   if (!text) return [];
@@ -80,7 +92,14 @@ export function tokenizeStoryText(text, refs = {}) {
     ...(refs.other_cards || []),
   ]);
 
-  const parts = String(text).split(TOKEN_RE).filter((p) => p !== '');
+  const parts = [];
+  let cursor = 0;
+  for (const match of text.matchAll(TOKEN_RE)) {
+    if (match.index > cursor) parts.push(text.slice(cursor, match.index));
+    parts.push(match[0]);
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
   const tokens = [];
 
   for (const part of parts) {
@@ -155,13 +174,14 @@ export function tokenizeStoryText(text, refs = {}) {
     }
 
     // 4. Semantic point badge: e.g. 获得1点强化 / 1点压制 / 失去1点生命值 (#5, #13)
-    const ptMatch = part.match(
-      /^(获得|失去|恢复|减少|支付)?\s*(\d+|X)\s*点(任意技能|随机技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命)$/,
-    );
+    const ptMatch = part.match(POINT_RE);
     if (ptMatch) {
-      const [, verb = '', amount, target] = ptMatch;
+      const [, verb = '', coin, amount = coin, target = '金币'] = ptMatch;
       const cls = classifyPointToken(target);
-      const isLoss = verb === '失去' || verb === '减少' || verb === '支付';
+      const bridge = tokens.at(-1);
+      const prior = bridge?.type === 'text' && /^\s*(?:[、，,]?\s*(?:和|与|及|以及|并|并且|或|或者)|、|，|,)\s*$/.test(bridge.text)
+        ? tokens.at(-2) : null;
+      const isLoss = verb ? /失去|减少|支付|花费|消耗/.test(verb) : Boolean(prior?.isLoss);
       tokens.push({
         type: 'point',
         text: part,
@@ -188,18 +208,16 @@ export function tokenizeStoryText(text, refs = {}) {
  */
 export function parseChoiceBlock(text) {
   if (!text) return null;
-  const markerMatch = text.match(/选择一项\s*[：:]/);
+  const markerMatch = text.match(/(?:从中选择|选择以下|选择其中|选择一项|你可以选择|请选择)(?:以下|其中)?(?:的一项|一项|一个|一种|之一)?\s*(?:[：:]|(?=[·•●▪◆○◦①]))/);
   if (!markerMatch) return null;
 
   const idx = markerMatch.index;
   const intro = text.slice(0, idx).trim();
   const after = text.slice(idx + markerMatch[0].length).trim();
 
-  // Split by bullet markers · or • (usually preceded by start or whitespace/punctuation)
-  const rawItems = after
-    .split(/(?:^|\s*)[·•]\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const bullet = /[·•●▪◆○◦◉]|[①-⑨]|(?:^|[\s；;])(?:[1-9][、.]|[（(][1-9][）)])/g;
+  const pieces = after.split(bullet).map((s) => s.trim()).filter(Boolean);
+  const rawItems = pieces.length >= 2 ? pieces : after.split(/[；;\n]/).map((s) => s.trim()).filter(Boolean);
 
   if (rawItems.length < 2) return null;
 
@@ -212,7 +230,7 @@ export function parseChoiceBlock(text) {
       const ch = raw[i];
       if (ch === '（' || ch === '(') depth++;
       else if (ch === '）' || ch === ')') depth = Math.max(0, depth - 1);
-      else if (depth === 0 && (ch === '：' || ch === ':')) {
+      else if (depth === 0 && /[：:→—]/.test(ch)) {
         splitIdx = i;
         break;
       }
@@ -220,22 +238,22 @@ export function parseChoiceBlock(text) {
     if (splitIdx > 0 && splitIdx < raw.length - 1) {
       choices.push({
         prompt: raw.slice(0, splitIdx).trim(),
-        outcome: raw.slice(splitIdx + 1).trim(),
+        outcome: raw.slice(splitIdx + 1).replace(/^—+/, '').trim(),
       });
     } else {
       choices.push({
-        prompt: raw,
-        outcome: '',
+        // Without a safe boundary the entire option stays sealed.
+        prompt: '选项 ' + (choices.length + 1),
+        outcome: raw,
       });
     }
   }
 
-  // Only treat as interactive revealable choices if at least 2 items have distinct outcomes
-  const withOutcome = choices.filter((c) => c.outcome.length > 0);
-  if (withOutcome.length < 2) return null;
+  if (pieces.length < 2 && !rawItems.every((item) => /[：:→—]/.test(item))) return null;
 
   return {
     intro,
+    instruction: markerMatch[0].trim(),
     choices,
   };
 }

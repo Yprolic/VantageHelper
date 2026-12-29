@@ -15,7 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appData = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/data/app-data.json'), 'utf-8'));
 const db = new DataStore(appData);
 
-test('#6 range card refs (1137-1139) expanded in data and tokenized with individual chips', () => {
+test('Range references expand to separate chips', () => {
   const e231 = db.getEntry('story:look:0231:01');
   assert.ok(e231);
   for (const id of [1137, 1138, 1139]) {
@@ -79,7 +79,7 @@ test('#10 OCR typos cleaned and L2_COST exposes action heading before reveal', (
   assert.equal(st.selectedMeta.heading, '照料温室中稀有植物的生长');
 });
 
-test('#12 misplaced mission entries removed from lookup while preserving 7166 UIDs', () => {
+test('Misplaced entries retain their UIDs outside lookup', () => {
   assert.equal(db._entryIndex.size, 7166);
   const m1593 = db.lookupBookEntries('move', 1593);
   assert.equal(m1593.length, 1);
@@ -104,7 +104,7 @@ test('#5 & #13 semantic inline coloring distinguishes boost vs skill and handles
   assert.ok(contTokens.some((t) => t.type === 'continue' && t.text === '可以继续'));
 });
 
-test('#14 entering 649 exposes north adjacent_fog 650 with valid relative coordinates', () => {
+test('Adjacent nodes have valid relative coordinates', () => {
   const ss = new SessionStore(new MemoryStorage());
   ss.createSession({ name: '649 Test' });
   ss.movePlayerTo(649, { reason: 'opening_landing' });
@@ -130,7 +130,7 @@ test('#15 parseChoiceBlock splits 选择一项 into selectable prompts and hidde
   assert.ok(parsed.choices[1].outcome.includes('解毒剂'));
 });
 
-test('#16 characters 1435-1440 have clean true names, 使命 terminology unified, mid-game goals work', () => {
+test('Character names and in-session goals remain consistent', () => {
   const chars = db.getCharacters();
   const byId = new Map(chars.map((c) => [c.id, c.name]));
   assert.equal(byId.get(1435), '朱尔斯，舰长');

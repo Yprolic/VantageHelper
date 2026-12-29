@@ -52,8 +52,18 @@ const displayEntryNumber = computed(() => {
 const destinationChoices = computed(() => {
   const e = revealedEntry.value;
   if (!e || !store.db) return [];
-  const ids = (e.refs?.locations || []).filter((id) => id >= 8 && store.db.getLocation(id));
-  if (/返回你最初进入/.test(e.text || '')) {
+  // A shortcut must not reveal destinations in unopened outcomes.
+  const block = choiceBlock.value;
+  const visible = block && !showAllChoices.value
+    ? [block.intro, ...block.choices.map((item, i) =>
+        revealedChoiceIndexes.value.has(i) ? item.prompt + ' ' + item.outcome : item.prompt,
+      )].join(' ')
+    : e.text || '';
+  const numbers = new Set((visible.match(/\d+/g) || []).map(Number));
+  const ids = (e.refs?.locations || []).filter((id) =>
+    id >= 8 && store.db.getLocation(id) && (!block || numbers.has(id)),
+  );
+  if (/返回你最初进入/.test(visible)) {
     const p = store.activePlayer;
     const entry = [...(store.activeSession?.timeline || [])]
       .reverse()
@@ -102,8 +112,12 @@ function handleRefClick(tok) {
 }
 
 function toggleChoice(idx) {
-  const next = new Set(revealedChoiceIndexes.value);
-  next.add(idx);
+  const next = showAllChoices.value
+    ? new Set(choiceBlock.value.choices.keys())
+    : new Set(revealedChoiceIndexes.value);
+  showAllChoices.value = false;
+  if (next.has(idx)) next.delete(idx);
+  else next.add(idx);
   revealedChoiceIndexes.value = next;
 }
 </script>
@@ -268,7 +282,7 @@ function toggleChoice(idx) {
         </div>
         <!-- #12b Always display real action heading in L1 -->
         <div class="branch-heading">
-          {{ c.heading || `行动 ${j + 1}` }}
+          <StoryTokens heading :text="c.heading || `行动 ${j + 1}`" />
         </div>
       </button>
     </div>
@@ -287,7 +301,7 @@ function toggleChoice(idx) {
     <!-- #10 Action title shown clearly BEFORE rolling dice -->
     <div v-if="selectedMeta?.heading" class="l2-action-title" :style="{ '--sk-color': bookMeta.color }">
       <span class="action-verb-tag">{{ actionLabel }}</span>
-      <strong>{{ selectedMeta.heading }}</strong>
+      <strong><StoryTokens heading :text="selectedMeta.heading" /></strong>
     </div>
 
     <CostStrip :cost="selectedMeta?.cost" />
@@ -328,7 +342,7 @@ function toggleChoice(idx) {
       <!-- #5 Clear visual header & divider between title and body -->
       <header v-if="revealedEntry.heading" class="prose-header" :style="{ '--sk-color': bookMeta.color }">
         <span class="prose-verb">{{ actionLabel }}</span>
-        <h4 class="prose-title">{{ revealedEntry.heading }}</h4>
+        <h4 class="prose-title"><StoryTokens heading :text="revealedEntry.heading" /></h4>
       </header>
 
       <!-- #15 Interactive two-stage "选择一项" rendering -->
@@ -338,7 +352,7 @@ function toggleChoice(idx) {
         </p>
 
         <div class="choice-header-bar">
-          <strong>选择一项（先点选再揭示结果）：</strong>
+          <strong>{{ choiceBlock.instruction }}（点选揭示，再点收起）</strong>
           <button type="button" class="ghost tiny-btn" @click="showAllChoices = !showAllChoices">
             {{ showAllChoices ? '收起未选' : '展开全部' }}
           </button>
@@ -393,12 +407,12 @@ function toggleChoice(idx) {
 
     <div class="row" style="margin-top: 10px; justify-content: space-between">
       <button
-        v-if="revealedEntry.page"
+        v-if="store.db.getPdfs().some(p => p.code === revealedEntry.book)"
         type="button"
         class="ghost"
         @click="store.openPdf(revealedEntry.book, revealedEntry.page)"
       >
-        校对原书 · 第 {{ revealedEntry.page }} 页
+        校对原书 · 第 {{ revealedEntry.page || 1 }} 页
       </button>
       <div class="row">
         <button
