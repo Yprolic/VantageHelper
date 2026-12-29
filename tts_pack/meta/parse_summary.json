@@ -1,0 +1,35 @@
+{
+  "counts": {
+    "gmnotes": 496,
+    "card_chunks": 69,
+    "story_chunks": 142,
+    "live": 13,
+    "other": 181,
+    "errors": 91,
+    "unique_cards": 1713,
+    "unique_story_entries": 7215,
+    "lookup_keys": 1324
+  },
+  "books": {
+    "1430": 1,
+    "depart": 1296,
+    "engage": 952,
+    "help": 896,
+    "look": 947,
+    "move": 940,
+    "overpower": 1023,
+    "secrets": 161,
+    "take": 999
+  },
+  "final": {
+    "cards": 1713,
+    "card_chunks": 69,
+    "story_chunks": 142,
+    "story_entries": 7215,
+    "books_pdf": 10,
+    "card_sheets": 38,
+    "thumbs": 1713,
+    "empty_gmnotes": 91,
+    "missing_asset_urls": 0
+  }
+}

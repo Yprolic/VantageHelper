@@ -1,0 +1,112 @@
+{
+  "previews": [],
+  "tags": [
+    {
+      "tag": "2",
+      "adminonly": null,
+      "display_name": "2"
+    },
+    {
+      "tag": "Role-playing Games",
+      "adminonly": null,
+      "display_name": "Role-playing Games"
+    },
+    {
+      "tag": "Cooperative Games",
+      "adminonly": null,
+      "display_name": "Cooperative Games"
+    },
+    {
+      "tag": "Medium Complexity",
+      "adminonly": null,
+      "display_name": "Medium Complexity"
+    },
+    {
+      "tag": "Game",
+      "adminonly": null,
+      "display_name": "Game"
+    },
+    {
+      "tag": "120 minutes",
+      "adminonly": null,
+      "display_name": "120 minutes"
+    },
+    {
+      "tag": "Dice Games",
+      "adminonly": null,
+      "display_name": "Dice Games"
+    }
+  ],
+  "children": [],
+  "kvtags": [],
+  "available_revisions": [],
+  "reactions": [],
+  "content_descriptorids": [],
+  "result": 1,
+  "publishedfileid": "3788661965",
+  "creator": "76561199029566614",
+  "creator_appid": 286160,
+  "consumer_appid": 286160,
+  "consumer_shortcutid": 0,
+  "filename": "WorkshopUpload",
+  "file_size": "5030542",
+  "preview_file_size": "326686",
+  "file_url": "https://cdn.steamusercontent.com/ugc/12745811134004142538/840BC08BD737EA1D0021CD3E678F6B3E4154B018/",
+  "preview_url": "https://images.steamusercontent.com/ugc/17706638797348239184/6F12AAA82100876CC1A2D7C1A3CCA3EC093FCE47/",
+  "youtubevideoid": null,
+  "url": "",
+  "hcontent_file": "12745811134004142538",
+  "hcontent_preview": "17706638797348239184",
+  "title": "万境奇旅",
+  "file_description": null,
+  "short_description": "",
+  "time_created": 1787489492,
+  "time_updated": 1789745471,
+  "visibility": 0,
+  "flags": 1536,
+  "workshop_file": false,
+  "workshop_accepted": false,
+  "show_subscribe_all": false,
+  "num_comments_developer": null,
+  "num_comments_public": 21,
+  "banned": false,
+  "ban_reason": "",
+  "banner": "76561197960265728",
+  "can_be_deleted": true,
+  "incompatible": null,
+  "app_name": "Tabletop Simulator",
+  "file_type": 0,
+  "can_subscribe": true,
+  "subscriptions": 991,
+  "favorited": 18,
+  "followers": 0,
+  "lifetime_subscriptions": 1110,
+  "lifetime_favorited": 18,
+  "lifetime_followers": 0,
+  "views": 1178,
+  "image_width": null,
+  "image_height": null,
+  "image_url": null,
+  "spoiler_tag": null,
+  "shortcutid": null,
+  "shortcutname": null,
+  "num_children": 0,
+  "num_reports": 0,
+  "vote_data": {
+    "score": 0.568965494632721,
+    "votes_up": 16,
+    "votes_down": 0
+  },
+  "time_subscribed": null,
+  "for_sale_data": null,
+  "metadata": null,
+  "language": 0,
+  "lifetime_playtime": "423",
+  "lifetime_playtime_sessions": "9",
+  "playtime_stats": null,
+  "maybe_inappropriate_sex": false,
+  "maybe_inappropriate_violence": false,
+  "revision_change_number": "0",
+  "revision": 1,
+  "ban_text_check_result": 5
+}

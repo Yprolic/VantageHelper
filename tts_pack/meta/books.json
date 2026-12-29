@@ -1,0 +1,90 @@
+[
+  {
+    "code": "move",
+    "title": "移动故事书",
+    "entries": 940,
+    "pdf": "assets/book_move__F1CC006F0EA6350C4671392939FBC3CA7F2A8173.pdf",
+    "pages": 36,
+    "pdf_metadata_title": "book_move_a425d5c41702"
+  },
+  {
+    "code": "look",
+    "title": "查看故事书",
+    "entries": 947,
+    "pdf": "assets/book_look__FCC5D4E0B535FB4A762AA0312C929B0B91A2C619.pdf",
+    "pages": 36,
+    "pdf_metadata_title": "book_look_2d239128903b"
+  },
+  {
+    "code": "engage",
+    "title": "接触故事书",
+    "entries": 952,
+    "pdf": "assets/book_engage__F652996A104E4AB845A2AFC47B9BBE99E2DD5245.pdf",
+    "pages": 48,
+    "pdf_metadata_title": "book_engage_eb3f37a815aa"
+  },
+  {
+    "code": "help",
+    "title": "帮助故事书",
+    "entries": 896,
+    "pdf": "assets/book_help__E1B8C39F0D233C8DEB7E5777977BBFB2A68E6500.pdf",
+    "pages": 36,
+    "pdf_metadata_title": "book_help_2a2d425d3d20"
+  },
+  {
+    "code": "take",
+    "title": "获取故事书",
+    "entries": 999,
+    "pdf": "assets/book_take__F440B5D3468F4E7D2EB51BA3589423BA582A14A5.pdf",
+    "pages": 36,
+    "pdf_metadata_title": "book_take_ea5664d426a6"
+  },
+  {
+    "code": "overpower",
+    "title": "压制故事书",
+    "entries": 1023,
+    "pdf": "assets/book_overpower__8762A0A24902AC1277098165C21085F458BEF39A.pdf",
+    "pages": 40,
+    "pdf_metadata_title": "book_overpower_d8b359dd0747"
+  },
+  {
+    "code": "depart",
+    "title": "离开故事书",
+    "entries": 1296,
+    "pdf": "assets/book_depart__1DAABA93CD331D2C2AA6237005B1F151176ECEE7.pdf",
+    "pages": 36,
+    "pdf_metadata_title": "book_depart_0df5e99df67a"
+  },
+  {
+    "code": "secrets",
+    "title": "秘密之书",
+    "entries": 161,
+    "pdf": "assets/book_secrets__4EA9F866962276D6AFE2526C74B861E56032DD35.pdf",
+    "pages": 16,
+    "pdf_metadata_title": "book_secrets_08c63917a971"
+  },
+  {
+    "code": "world",
+    "title": "book_world_e3bea4814a13",
+    "entries": 0,
+    "pdf": "assets/book_world__8D5756EFB3686674293C247C0DCA08A400563BD7.pdf",
+    "pages": 50,
+    "pdf_metadata_title": "book_world_e3bea4814a13"
+  },
+  {
+    "code": "rulebook",
+    "title": "万境奇旅 中文规则书＋交锋单人补充",
+    "entries": 0,
+    "pdf": "assets/rulebook_zh_CN__42FE47061CBB741AD41BB13AF9497F79B3DBC79E.pdf",
+    "pages": 17,
+    "pdf_metadata_title": "万境奇旅 中文规则书＋交锋单人补充"
+  },
+  {
+    "code": "card-action",
+    "title": "中文卡牌",
+    "entries": 1,
+    "pdf": null,
+    "pages": null,
+    "pdf_metadata_title": null
+  }
+]

@@ -1,0 +1,50 @@
+{
+  "source": {
+    "appid": 286160,
+    "app_name": "Tabletop Simulator",
+    "publishedfileid": "3788661965",
+    "title": "万境奇旅",
+    "creator": "76561199029566614",
+    "created_utc": 1787489492,
+    "updated_utc": 1789745471,
+    "subscriptions_at_download": 991,
+    "views_at_download": 1178,
+    "comments_at_download": 21,
+    "workshop_url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3788661965"
+  },
+  "download": {
+    "method": "steamcmd anonymous workshop download + Steam CDN assets",
+    "steamcmd_command": "steamcmd +login anonymous +workshop_download_item 286160 3788661965 +quit",
+    "workshop_item_file": "raw/3788661965/12745811134004142538_legacy.bin",
+    "asset_files": 85
+  },
+  "counts": {
+    "cards": 1713,
+    "card_images": 1713,
+    "story_entries": 7215,
+    "books_pdf": 10,
+    "assets": 85,
+    "thumbs": 1713
+  },
+  "paths": {
+    "cards_json": "meta/cards.json",
+    "cards_csv": "meta/cards.csv",
+    "stories_json": "meta/stories.json",
+    "stories_csv": "meta/stories.csv",
+    "lookup": "meta/lookup.json",
+    "card_sheets": "meta/card_sheets.json",
+    "books": "meta/books.json",
+    "global_script": "meta/global_script.lua",
+    "card_images": "cards/",
+    "assets": "assets/",
+    "raw_save": "raw/3788661965/12745811134004142538_legacy.bin",
+    "thumbnails": "thumbs/"
+  },
+  "notes": [
+    "cards.json includes TTS card metadata, card text, image sheet mapping, and cropped image path.",
+    "stories.json includes 8 storybooks plus card-action entry; world book and Chinese rulebook are PDFs only.",
+    "CJC save is the old binary format; data was extracted from embedded GMNotes JSON; Global Lua script saved separately.",
+    "The mod is unofficial/unlicensed; use only if you own the physical game and do not redistribute.",
+    "All 91 empty GMNotes fields were ignored; all 69 card chunks and 142 story chunks parsed successfully."
+  ]
+}
