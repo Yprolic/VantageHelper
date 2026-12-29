@@ -55,7 +55,7 @@ const destinationChoices = computed(() => {
   // A shortcut must not reveal destinations in unopened outcomes.
   const block = choiceBlock.value;
   const visible = block && !showAllChoices.value
-    ? [block.intro, ...block.choices.map((item, i) =>
+    ? [block.intro, revealedChoiceIndexes.value.size ? block.outro : null, ...block.choices.map((item, i) =>
         revealedChoiceIndexes.value.has(i) ? item.prompt + ' ' + item.outcome : item.prompt,
       )].join(' ')
     : e.text || '';
@@ -368,6 +368,7 @@ function toggleChoice(idx) {
             <button
               type="button"
               class="choice-prompt-btn"
+              :aria-expanded="showAllChoices || revealedChoiceIndexes.has(idx)"
               @click="toggleChoice(idx)"
             >
               <span class="choice-index">{{ idx + 1 }}</span>
@@ -383,6 +384,9 @@ function toggleChoice(idx) {
             </div>
           </div>
         </div>
+        <p v-if="choiceBlock.outro && (showAllChoices || revealedChoiceIndexes.size)">
+          <StoryTokens :text="choiceBlock.outro" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
+        </p>
       </div>
 
       <!-- Standard prose -->

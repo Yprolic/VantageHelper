@@ -51,7 +51,7 @@ export function hasExtraActionHint(entry) {
   return Boolean(entry && EXTRA_ACTION_RE.test(entry.text || ''));
 }
 
-function safeHeadingForStage(entry) {
+function safeHeadingForStage(entry, db) {
   if (entry.book === 'secrets') {
     return `秘密之书 · 条目 ${entry.entry}（点击确认展开）`;
   }
@@ -67,7 +67,14 @@ function safeHeadingForStage(entry) {
   const overlap = h.length >= 8 && /[。；]/.test(h) && Array.from(h).some((_, i) =>
     i >= 7 && entry.text?.includes(h.slice(i - 7, i + 1)),
   );
-  if (fragment || result || overlap) {
+  const prose = /。.*(?:获得|前往|如果|选择一项)|[（(](?:失去|支付)|[（(][^()（）]*$/.test(h);
+  if (fragment || result || overlap || prose) {
+    // Match the exact printed action, never another branch or a body excerpt.
+    const printed = db.getCard?.(entry.entry)?.stories?.find((action) =>
+      action.event_uid === entry.uid && action.book === entry.book &&
+      !action.action_uid?.startsWith('scene-action:'),
+    );
+    if (printed?.action) return printed.action;
     const action = BOOK_LABELS[entry.book]?.replace(/故事书$/, '') || '行动';
     return action + ' · 选项 ' + (entry.occurrence || 1);
   }
@@ -228,7 +235,7 @@ export class DisclosureController {
       direction: e.direction || '',
       directionLabel: e.direction ? DIR_LABELS[e.direction] || e.direction : '',
       isSecret: e.book === 'secrets',
-      heading: safeHeadingForStage(e),
+      heading: safeHeadingForStage(e, this.dataStore),
       hasCost: e.cost !== null && e.cost !== undefined && String(e.cost).trim() !== '',
     }));
 
@@ -262,7 +269,7 @@ export class DisclosureController {
         selectedUid: only.uid,
         selectedMeta: {
           uid: only.uid,
-          heading: safeHeadingForStage(only),
+          heading: safeHeadingForStage(only, this.dataStore),
           direction: only.direction || '',
           directionLabel: only.direction ? DIR_LABELS[only.direction] || only.direction : '',
           cost: only.cost,
@@ -305,7 +312,7 @@ export class DisclosureController {
         selectedUid: entry.uid,
         selectedMeta: {
           uid: entry.uid,
-          heading: safeHeadingForStage(entry),
+          heading: safeHeadingForStage(entry, this.dataStore),
           direction: entry.direction || '',
           directionLabel: entry.direction ? DIR_LABELS[entry.direction] || entry.direction : '',
           cost: entry.cost,
@@ -324,7 +331,7 @@ export class DisclosureController {
       selectedUid: entry.uid,
       selectedMeta: {
         uid: entry.uid,
-        heading: safeHeadingForStage(entry),
+        heading: safeHeadingForStage(entry, this.dataStore),
         direction: entry.direction || '',
         directionLabel: entry.direction ? DIR_LABELS[entry.direction] || entry.direction : '',
         cost: null,

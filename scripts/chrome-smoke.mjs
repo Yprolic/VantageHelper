@@ -98,6 +98,7 @@ try {
   page.setDefaultTimeout(6000);
   page.on('dialog', (dialog) => dialog.accept());
   // Synthetic entry in a separate context. Never write the fixture to disk.
+  let sample = '选择一项：●甲：获得1强化▪乙：支付$2';
   await page.route('**/data/app-data.json', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -108,7 +109,7 @@ try {
       entry: 9999,
       heading: '查看示例',
       cost: 1,
-      text: '选择一项：●甲：获得1强化▪乙：支付$2',
+      text: sample,
       refs: {},
     };
     await route.fulfill({ response, json });
@@ -127,6 +128,25 @@ try {
   assert.equal(await outcomes.count(), 1);
   await prompt.click();
   assert.equal(await outcomes.count(), 0);
+  sample = '选择一项 ：获得1强化；支付$2；获得1查看。共同说明。';
+  await page.reload();
+  await page.locator('.lookup-form input').fill('9999');
+  await page.locator('.lookup-form button[type=submit]').click();
+  await page.locator('.reveal-btn').click();
+  const common = page.getByText('共同说明。', { exact: true }).first();
+  await prompt.waitFor();
+  assert.equal(await common.count(), 0);
+  await prompt.click();
+  await common.waitFor();
+  assert.equal(await prompt.getAttribute('aria-expanded'), 'true');
+  await prompt.click();
+  assert.equal(await common.count(), 0);
+  assert.equal(await prompt.getAttribute('aria-expanded'), 'false');
+  await page.locator('.choice-header-bar button').click();
+  assert.equal(await outcomes.count(), 3);
+  await prompt.click();
+  assert.equal(await outcomes.count(), 2);
+  assert.equal(await prompt.getAttribute('aria-expanded'), 'false');
   console.log('choice disclosure ok');
 } catch (e) {
   console.log('failed step', step, e.name);

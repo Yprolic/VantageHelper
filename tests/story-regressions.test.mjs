@@ -79,5 +79,83 @@ test('corpus retains point, coin and choice coverage without logging story conte
       }),
     );
   }
-  assert.ok(texts.filter((text) => /选择一项[：:]/.test(text) && parseChoiceBlock(text)).length >= 400);
+  const candidates = texts.filter((text) => /选择一项\s*[：:]/.test(text));
+  assert.equal(candidates.length, 482);
+  assert.equal(candidates.filter((text) => parseChoiceBlock(text)).length, 469);
+  let inheritedRows = 0,
+    inheritedPoints = 0,
+    explicitAlternatives = 0;
+  for (const text of texts) {
+    const tokens = tokenizeStoryText(text);
+    const inherited = tokens.filter((t) => t.type === 'point' && t.isLoss && !t.verb);
+    if (inherited.length) inheritedRows++;
+    inheritedPoints += inherited.length;
+    if (
+      tokens.some(
+        (t, i) =>
+          t.isLoss &&
+          t.verb === '失去' &&
+          /失\s+去/.test(t.text) &&
+          tokens[i - 1]?.text?.endsWith('否则') &&
+          tokens[i - 2]?.isLoss,
+      )
+    )
+      explicitAlternatives++;
+  }
+  assert.deepEqual([inheritedRows, inheritedPoints, explicitAlternatives], [17, 19, 2]);
+});
+
+test('unlabelled offers keep common instructions separate and reject fragments', () => {
+  const block = parseChoiceBlock('选择一项 ：获得1强化；甲（条件：A；B）；支付$2。共同说明。');
+  assert.deepEqual(
+    block.choices.map((c) => c.outcome),
+    ['获得1强化', '甲（条件：A；B）', '支付$2。'],
+  );
+  assert.equal(block.outro, '共同说明。');
+  assert.equal(parseChoiceBlock('选择一项：甲；乙（未完'), null);
+  assert.equal(parseChoiceBlock('选择一项：·甲：说明：A、B'), null);
+  assert.equal(parseChoiceBlock('选择一项：甲：示例。乙项：结果（甲：A；乙：B）。').choices.length, 2);
+  assert.deepEqual(
+    parseChoiceBlock('选择一项：·甲项：示例。 ：乙项：结果。').choices.map((c) => c.prompt),
+    ['甲项', '乙项'],
+  );
+});
+
+test('ranges inherit loss only for matching units and spaced verbs set their own sign', () => {
+  const points = tokenizeStoryText(
+    '支付$1到$2，获 得1强化。支 付1查看，否则失 去1生命。支付2强化到1生命。',
+  ).filter((t) => t.type === 'point');
+  assert.deepEqual(
+    points.map((t) => t.isLoss),
+    [true, true, false, true, true, true, false],
+  );
+  assert.equal(points[4].verb, '失去');
+  assert.equal(points[4].text, '失 去1生命');
+  assert.equal(
+    tokenizeStoryText('9999查看').some((t) => t.type === 'point'),
+    false,
+  );
+  assert.equal(tokenizeStoryText('失去1生命，获得示例和1时间').at(-1).isLoss, false);
+});
+
+test('only the exact public action can replace a contaminated title', () => {
+  const entry = {
+    uid: 'fixture',
+    book: 'look',
+    heading: '。' + '正文示例'.repeat(12),
+    text: '正文示例',
+    cost: 1,
+  };
+  const stories = [
+    { event_uid: 'other', book: 'look', action: '其他' },
+    { event_uid: 'fixture', book: 'look', action_uid: 'scene-action:fixture', action: '内部' },
+    { event_uid: 'fixture', book: 'look', action: '公开动作' },
+  ];
+  const reader = new DisclosureController({ getCard: () => ({ stories }), getEntry: () => entry });
+  const state = reader.open({ eventUid: entry.uid });
+  assert.equal(state.candidates[0].heading, '公开动作');
+  assert.equal(state.selectedMeta.heading, '公开动作');
+  stories.pop();
+  const hidden = reader.open({ eventUid: entry.uid });
+  assert.ok(!/其他|内部|正文示例/.test(hidden.selectedMeta.heading));
 });

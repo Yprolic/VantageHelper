@@ -67,7 +67,7 @@ export function classifyPointToken(word) {
  * - `继续` / `可以继续` -> `{ type: 'continue', text }` (#5)
  * - Standalone skill/resource mentions like `1点压制`, `2点强化`, `失去1点生命值` (#5, #13)
  */
-const POINT_RE = /(获得|失去|恢复|减少|支付|花费|消耗|增加)?\s*(?:\$(\d+|X)|(\d+|X)\s*(?:点|个|枚)?\s*(任意技能|随机技能|技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命|金币))/;
+const POINT_RE = /(获\s*得|失\s*去|恢\s*复|减\s*少|支\s*付|花\s*费|消\s*耗|增\s*加)?\s*(?:\$(\d+|X)|(?<!\d)(\d{1,2}|\d+(?=\s*点)|X)\s*(?:点|个|枚)?\s*(任意技能|随机技能|技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命|金币))/;
 const TOKEN_RE = new RegExp(
   POINT_RE.source + '|' + /\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}|可以继续|继续/.source,
   'g',
@@ -176,12 +176,17 @@ export function tokenizeStoryText(text, refs = {}) {
     // 4. Semantic point badge: e.g. 获得1点强化 / 1点压制 / 失去1点生命值 (#5, #13)
     const ptMatch = part.match(POINT_RE);
     if (ptMatch) {
-      const [, verb = '', coin, amount = coin, target = '金币'] = ptMatch;
+      const [, rawVerb = '', coin, amount = coin, target = '金币'] = ptMatch;
+      const verb = rawVerb.replace(/\s/g, '');
       const cls = classifyPointToken(target);
       const bridge = tokens.at(-1);
-      const prior = bridge?.type === 'text' && /^\s*(?:[、，,]?\s*(?:和|与|及|以及|并|并且|或|或者)|、|，|,)\s*$/.test(bridge.text)
-        ? tokens.at(-2) : null;
-      const isLoss = verb ? /失去|减少|支付|花费|消耗/.test(verb) : Boolean(prior?.isLoss);
+      const prior = tokens.at(-2);
+      const join = bridge?.type === 'text' ? bridge.text.trim() : '';
+      const parallel = /^(?:[、，,]?\s*(?:和|与|及|以及|并|并且|或|或者)|、|，|,)$/.test(join);
+      const range = /^(?:到|至|[-–—~～])$/.test(join) && prior?.target === target;
+      // Only bare, coordinated amounts inherit. Explicit gains start a new phrase.
+      const isLoss = verb ? /失去|减少|支付|花费|消耗/.test(verb)
+        : Boolean(prior?.isLoss && (parallel || range));
       tokens.push({
         type: 'point',
         text: part,
@@ -202,58 +207,96 @@ export function tokenizeStoryText(text, refs = {}) {
   return tokens;
 }
 
-/**
- * Parse "选择一项：·选项A：结果A ·选项B：结果B" into structured choice items (#15).
- * Returns null if the text does not contain a parseable multi-choice block.
- */
+// Keep delimiters inside conditions and prices out of the option grammar.
+function outsideParens(text, delimiters) {
+  const indexes = [];
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ('（('.includes(text[i])) depth++;
+    else if ('）)'.includes(text[i])) depth = Math.max(0, depth - 1);
+    else if (!depth && delimiters.includes(text[i])) indexes.push(i);
+  }
+  return indexes;
+}
+
+function splitPrompt(raw, index) {
+  const at = outsideParens(raw, '：:→—')[0];
+  if (at > 0) {
+    const outcome = raw.slice(at + 1).replace(/^—+/, '').trim();
+    if (outcome) return { prompt: raw.slice(0, at).trim(), outcome };
+  }
+  return { prompt: '选项 ' + (index + 1), outcome: raw };
+}
+
+// Some lists have no labels, just parallel effects. The next sentence applies
+// to every option. Do not bind it to the last item or preview an effect as a title.
+function parseOffers(text) {
+  const stop = outsideParens(text, '。')[0] ?? text.length;
+  const line = text.slice(0, stop);
+  if (/[·•●▪]/.test(line) || (line.match(/[（(]/g)?.length || 0) !== (line.match(/[）)]/g)?.length || 0)) return null;
+  const cuts = outsideParens(line, '；;：:');
+  if (!cuts.length) return null;
+  const offers = [...cuts, line.length].map((end, i) =>
+    line.slice(i ? cuts[i - 1] + 1 : 0, end).trim());
+  if (offers.some(item => !item)) return null;
+  // Accept a colon in place of a list separator only with corroborating
+  // parallel quantities. Ordinary prompt:outcome lists are handled separately.
+  if (cuts.some(i => '：:'.includes(line[i]))) {
+    if (offers.length !== 3 || !/\d/.test(offers[0]) || !/\d/.test(offers[2]) ||
+        !/获得\s*\d/.test(line) || !/强\s*化/.test(offers[2])) return null;
+  }
+  return {
+    choices: offers.map((offer, i) => ({
+      prompt: '选项 ' + (i + 1),
+      outcome: offer + (i === offers.length - 1 && stop < text.length ? '。' : ''),
+    })),
+    outro: text.slice(stop + 1).trim(),
+  };
+}
+
+// A missing bullet is recoverable when a complete new prompt and its
+// result follow a sentence boundary or a stand-alone separator.
+function parseRunOnList(text) {
+  const body = text.replace(/^[·•●▪◆○◦◉：:]\s*/, '');
+  // Search an equal-length mask so punctuation inside a parenthesis cannot
+  // be mistaken for the next prompt. Slice the original, unchanged wording.
+  const mask = body.replace(/[（(][^（）()]*[）)]/g, group => '_'.repeat(group.length));
+  const marked = [...mask.matchAll(/\s+[：:，,]\s*(?=[^。；;：:]{2,40}[：:])/g)];
+  const cuts = marked.length ? marked : [...mask.matchAll(/(?<=。)\s*(?=[^。；;：:]{2,40}[：:])/g)];
+  const items = [...cuts.map(c => c.index), body.length].map((end, i) => {
+    const prev = cuts[i - 1];
+    return body.slice(prev ? prev.index + prev[0].length : 0, end).trim();
+  });
+  if (items.length < 2) return null;
+  const choices = items.map(splitPrompt);
+  if (choices.some((item, i) => item.outcome.length < 2 || item.outcome === items[i] ||
+      /[。；;]/.test(item.prompt.replace(/[（(][^（）()]*[）)]/g, '')))) return null;
+  return { choices };
+}
+
 export function parseChoiceBlock(text) {
   if (!text) return null;
-  const markerMatch = text.match(/(?:从中选择|选择以下|选择其中|选择一项|你可以选择|请选择)(?:以下|其中)?(?:的一项|一项|一个|一种|之一)?\s*(?:[：:]|(?=[·•●▪◆○◦①]))/);
-  if (!markerMatch) return null;
-
-  const idx = markerMatch.index;
-  const intro = text.slice(0, idx).trim();
-  const after = text.slice(idx + markerMatch[0].length).trim();
-
+  const marker = text.match(/(?:从中选择|选择以下|选择其中|选择一项|你可以选择|请选择)(?:以下|其中)?(?:的一项|一项|一个|一种|之一)?\s*(?:[：:]|(?=[·•●▪◆○◦①]))/);
+  if (!marker) return null;
+  const intro = text.slice(0, marker.index).trim();
+  const after = text.slice(marker.index + marker[0].length).trim();
   const bullet = /[·•●▪◆○◦◉]|[①-⑨]|(?:^|[\s；;])(?:[1-9][、.]|[（(][1-9][）)])/g;
-  const pieces = after.split(bullet).map((s) => s.trim()).filter(Boolean);
-  const rawItems = pieces.length >= 2 ? pieces : after.split(/[；;\n]/).map((s) => s.trim()).filter(Boolean);
-
-  if (rawItems.length < 2) return null;
-
-  const choices = [];
-  for (const raw of rawItems) {
-    // Split on first Chinese or English colon (outside parentheses if possible)
-    let splitIdx = -1;
-    let depth = 0;
-    for (let i = 0; i < raw.length; i++) {
-      const ch = raw[i];
-      if (ch === '（' || ch === '(') depth++;
-      else if (ch === '）' || ch === ')') depth = Math.max(0, depth - 1);
-      else if (depth === 0 && /[：:→—]/.test(ch)) {
-        splitIdx = i;
-        break;
-      }
-    }
-    if (splitIdx > 0 && splitIdx < raw.length - 1) {
-      choices.push({
-        prompt: raw.slice(0, splitIdx).trim(),
-        outcome: raw.slice(splitIdx + 1).replace(/^—+/, '').trim(),
-      });
-    } else {
-      choices.push({
-        // Without a safe boundary the entire option stays sealed.
-        prompt: '选项 ' + (choices.length + 1),
-        outcome: raw,
-      });
+  const pieces = after.split(bullet).map(s => s.trim()).filter(Boolean);
+  let block;
+  if (pieces.length >= 2) {
+    block = { choices: pieces.map(splitPrompt) };
+  } else {
+    const cuts = outsideParens(after, '；;\n');
+    const rows = [...cuts, after.length].map((end, i) =>
+      after.slice(i ? cuts[i - 1] + 1 : 0, end).trim()).filter(Boolean);
+    if (rows.length >= 2 && rows.every(row => outsideParens(row, '：:→—').length)) {
+      const choices = rows.map(splitPrompt);
+      block = choices.some(item => item.prompt.includes('。'))
+        ? parseRunOnList(after)
+        : { choices };
+    } else if (marker[0].includes('一项')) {
+      block = parseOffers(after) || parseRunOnList(after);
     }
   }
-
-  if (pieces.length < 2 && !rawItems.every((item) => /[：:→—]/.test(item))) return null;
-
-  return {
-    intro,
-    instruction: markerMatch[0].trim(),
-    choices,
-  };
+  return block ? { intro, instruction: marker[0].trim(), ...block } : null;
 }
