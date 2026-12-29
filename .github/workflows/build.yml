@@ -193,7 +193,11 @@ jobs:
           apk="$RUNNER_TEMP/WanjingHelper-arm64.apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification.txt"
-          signer=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/verification.txt")
+          # Build Tools 37 uses "V3.0 Signer:" instead of "Signer #1".
+          test "$(awk '/^Number of signers:/ {print $0}' "$RUNNER_TEMP/verification.txt")" = "Number of signers: 1"
+          signer=$(awk '
+            sub(/^(Signer #[0-9]+|V[0-9]+([.][0-9]+)? Signer:) certificate SHA-256 digest: /, "") {print}
+          ' "$RUNNER_TEMP/verification.txt")
           test "$signer" = "dd0ed2db153e51610078c9483e2bfaa56f60f61ad05f30ba3c4c499790346d2e"
           unzip -tq "$apk"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/entries.txt"

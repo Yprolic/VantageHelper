@@ -1,6 +1,6 @@
 [package]
 name = "wanjing-helper"
-version = "2.0.0"
+version = "2.0.1"
 description = "万境奇旅 (Vantage) 桌游三端辅助工具"
 authors = ["VantageHelper"]
 edition = "2021"
