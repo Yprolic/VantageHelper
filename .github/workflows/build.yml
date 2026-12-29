@@ -1,12 +1,12 @@
-name: Build & Test (Web + Windows + Android)
+name: Build and publish version
 
 on:
   push:
-    branches:
-      - main
-      - 'feat/**'
-  pull_request:
-  workflow_dispatch:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
 
 jobs:
   test-and-web:
@@ -15,6 +15,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Check tag against application versions
+        run: |
+          node -e 'for (const file of ["./package.json", "./src-tauri/tauri.conf.json"]) {
+            if ("v" + require(file).version !== process.env.GITHUB_REF_NAME) process.exit(1);
+          }'
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -40,6 +46,7 @@ jobs:
         with:
           name: web-dist
           path: dist/
+          if-no-files-found: error
           retention-days: 14
 
   build-windows:
@@ -79,7 +86,7 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/wanjing-helper.exe
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
   build-android:
@@ -155,10 +162,96 @@ jobs:
           du -sh dist/tts_pack src-tauri/target src-tauri/gen/android/app/build \
             ~/.cargo/registry ~/.gradle /tmp 2>/dev/null || true
 
-      - name: Upload Android APK artifact
+      - name: Align unsigned ARM64 release
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          test -s "$apk"
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+
+      - name: Sign with the Android release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/wanjing.XXXXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "${KEYSTORE_B64:?}" | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks "$key" --ks-type PKCS12 --ks-key-alias wanjing-release \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
+            --out "$RUNNER_TEMP/WanjingHelper-arm64.apk" "$RUNNER_TEMP/aligned.apk"
+
+      - name: Verify alignment, APK integrity, ABI and pinned signer
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="$RUNNER_TEMP/WanjingHelper-arm64.apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification.txt"
+          signer=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/verification.txt")
+          test "$signer" = "dd0ed2db153e51610078c9483e2bfaa56f60f61ad05f30ba3c4c499790346d2e"
+          unzip -tq "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/entries.txt"
+          grep -Fxq 'lib/arm64-v8a/libwanjing_helper_lib.so' "$RUNNER_TEMP/entries.txt"
+          if grep -Eiq '\.(keystore|jks|p12|pfx|key|pem)$' "$RUNNER_TEMP/entries.txt"; then exit 1; fi
+
+      - name: Upload verified APK only
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: ${{ runner.temp }}/WanjingHelper-arm64.apk
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
+
+  publish:
+    name: Publish verified assets
+    needs: [test-and-web, build-windows, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Stage only the five expected assets
+        run: |
+          set -euo pipefail
+          mkdir release
+          cp artifacts/android-apk/WanjingHelper-arm64.apk release/
+          cp artifacts/windows-tauri-app/wanjing-helper.exe release/
+          cp "artifacts/windows-tauri-app/bundle/nsis/WanjingHelper_${GITHUB_REF_NAME#v}_x64-setup.exe" release/
+          cp "artifacts/windows-tauri-app/bundle/msi/WanjingHelper_${GITHUB_REF_NAME#v}_x64_en-US.msi" release/
+          test -s artifacts/web-dist/index.html
+          test -s artifacts/web-dist/data/app-data.json
+          if find artifacts/web-dist -type f | grep -Ei '\.(keystore|jks|p12|pfx|key|pem|apk)$'; then exit 1; fi
+          (cd artifacts/web-dist && zip -qr ../../release/web-dist.zip .)
+          for asset in release/*; do test -s "$asset"; done
+          (cd release && sha256sum * > ../checksums.txt)
+
+      - name: Resume an incomplete draft and publish after verifying uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          if ! gh release view "$tag" --json isDraft > state.json; then
+            gh release create "$tag" --draft --verify-tag --title "$tag" --notes "Windows, Android ARM64 and Web"
+          else
+            jq -e '.isDraft' state.json
+          fi
+          gh release upload "$tag" release/* --clobber
+          gh release view "$tag" --json assets > assets.json
+          jq -e '.assets | length == 5' assets.json
+          while read -r digest file; do
+            jq -e --arg file "$file" --arg digest "sha256:$digest" \
+              'any(.assets[]; .name == $file and .state == "uploaded" and .digest == $digest)' assets.json
+          done < checksums.txt
+          gh release edit "$tag" --draft=false
