@@ -84,19 +84,67 @@ test('memo updates a cached timeline and survives reload', async (t) => {
   assert.equal(next.activeSession.timeline.at(-1).text, '测试');
 });
 
-test('PDF uses the confirmed asset and defaults to page one', async (t) => {
+test('PDF opens directly with exact page without confirmation dialog', async (t) => {
   const { game, opened } = await setup(t);
+  let confirmCalls = 0;
+  window.confirm = () => {
+    confirmCalls++;
+    return false;
+  };
   const { code, pdf } = raw.meta.pdfs[0];
   game.openPdf(code);
   const actual = Object.values(raw.books[code].entries).find((e) => e.page_source === 'ocr_exact' && e.page > 3);
   game.openPdf(actual.book, actual.page);
   game.openPdf(code, null);
-  window.confirm = () => false;
-  game.openPdf(code);
+  assert.equal(confirmCalls, 0);
   assert.deepEqual(
     opened,
     [1, actual.page, 1].map((n) => '/tts_pack/' + pdf + '#page=' + n),
   );
+});
+
+test('manualLookup opens freely without confirms and never leaks unvisited locations onto map', async (t) => {
+  const { game } = await setup(t);
+  let confirmCalls = 0;
+  window.confirm = () => {
+    confirmCalls++;
+    return false;
+  };
+  land(game);
+  const start = game.currentLocId;
+  // Manual lookup of an unvisited location works without blocking or marking it visited on map
+  const unvisited = start === 13 ? 27 : 13;
+  assert.equal(game.isKnown(unvisited), false);
+  game.manualLookup('move', unvisited);
+  assert.equal(confirmCalls, 0);
+  assert.equal(game.isKnown(unvisited), false);
+  // Single no-cost secret entry (231) proceeds directly to L3 without confirm
+  game.manualLookup('secrets', 231);
+  assert.equal(confirmCalls, 0);
+  assert.equal(game.readerState.stage, 'L3_RESULT');
+  assert.equal(game.readerState.revealedEntry.entry, 231);
+});
+
+test('M1: only purple Look storybook reveals visited location region on map', async (t) => {
+  const { game } = await setup(t);
+  land(game);
+  const start = game.currentLocId;
+  assert.equal(game.currentSafeLocation.region, null);
+  // Non-look skill book does not unlock region
+  const moveEntries = game.db.lookupBookEntries('move', start);
+  if (moveEntries.length) {
+    game.manualLookup('move', start, true);
+    if (game.readerState.stage === 'L1_BRANCH') game.selectBranch(game.readerState.candidates[0].uid);
+    if (game.readerState.stage === 'L2_COST') game.revealStoryResult();
+    assert.equal(game.currentSafeLocation.region, null);
+  }
+  // Purple Look book unlocks region and undo rolls it back
+  game.manualLookup('look', start, true);
+  if (game.readerState.stage === 'L1_BRANCH') game.selectBranch(game.readerState.candidates[0].uid);
+  if (game.readerState.stage === 'L2_COST') game.revealStoryResult();
+  assert.equal(game.currentSafeLocation.region, game.db.getLocation(start).region);
+  game.undoLastEvent();
+  assert.equal(game.currentSafeLocation.region, null);
 });
 
 test('quick markers update the graph and can be removed', async (t) => {

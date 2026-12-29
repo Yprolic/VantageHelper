@@ -236,7 +236,7 @@ for e in depart:
             duplicate["duplicate"] = True
 b["lookup"] = {}
 for e in depart:
-    if not e.get("fragment") and not e.get("duplicate"):
+    if not e.get("fragment") and not e.get("duplicate") and not e.get("misplaced"):
         b["lookup"].setdefault(str(e["entry"]), []).append(e["uid"])
 for k, entries in a["lookup"].items():
     a["lookup"][k] = [u for u in entries if not u.startswith("story:depart:")] + b[

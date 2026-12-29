@@ -337,8 +337,11 @@ export const useGameStore = defineStore('game', () => {
     if (st.error) {
       reader.value.cancelOrUndo();
       toast(st.error || '暂无可查条目，请核对编号与书目');
+      bump();
+      return st;
     }
-    bump();
+    if (st.stage === 'L3_RESULT') commitRevealedStory();
+    else bump();
     return st;
   }
 
@@ -381,19 +384,6 @@ export const useGameStore = defineStore('game', () => {
     const id = Number(trimmed);
     if (!Number.isInteger(id) || id <= 0) {
       toast('请输入有效的数字编号');
-      return;
-    }
-    const p = activePlayer.value;
-    const s = activeSession.value;
-    const owned =
-      Object.values(p?.cards || {}).flat().includes(id) ||
-      [s?.missionId, ...(s?.destinyIds || [])].some((v) => v && Number(v) === id);
-
-    if (!confirmed && (!isKnown(id) || bookCode === 'secrets') && (!owned || bookCode === 'secrets')) {
-      if (!window.confirm('仅限已取得的卡牌或正文明确指示的条目。确认已获准查阅？')) return;
-    }
-    if (bookCode !== 'secrets' && db.value.getLocation(id) && !isKnown(id)) {
-      toast('尚未抵达该地点，暂不可查阅');
       return;
     }
     if (bookCode === 'card') {
@@ -445,7 +435,9 @@ export const useGameStore = defineStore('game', () => {
       bump();
       return;
     }
-    const loc = st.contextLocId;
+    // M1: Only the purple Look storybook prints region letters (A-P) on location entries.
+    const regionLocId = e.book === 'look' && isKnown(e.entry) ? e.entry : null;
+    const loc = st.contextLocId ?? regionLocId;
     const ev = sessionStore.recordStoryReveal({
       book: e.book,
       entry: e.entry,
@@ -456,7 +448,7 @@ export const useGameStore = defineStore('game', () => {
       locId: loc,
       actionUid: st.actionUid,
       repeatable: st.repeatable,
-      region: e.book === 'look' && isKnown(loc) && e.entry === loc ? db.value.getLocation(loc)?.region : null,
+      region: regionLocId != null ? db.value.getLocation(regionLocId)?.region || null : null,
     });
     reader.value.markCommitted(ev.id);
     bump();
@@ -652,7 +644,6 @@ export const useGameStore = defineStore('game', () => {
     const pdf = db.value?.getPdfs().find((p) => p.code === bookCode);
     page = Number.isSafeInteger(Number(page)) && Number(page) > 0 ? Number(page) : 1;
     if (!pdf?.pdf) return toast('未找到对应的 PDF 资源');
-    if (!window.confirm(`将打开《${pdf.title || bookCode}》第 ${page} 页，可能含未探索内容。确认查阅？`)) return;
     openPdfDocument(pdf.pdf, page);
   }
 

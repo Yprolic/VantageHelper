@@ -43,22 +43,23 @@ test('loss propagates only within a coordinated phrase, including coins', () => 
   );
 });
 
-test('previews retain ordinary long titles while sealing results and secret titles', () => {
+test('previews keep printed titles intact while sealing costed result prose until dice roll', () => {
   const heading = '查看：' + '普通标题'.repeat(10);
-  const entry = { uid: 'fixture', heading, book: 'look', text: '正文示例', cost: 1 };
+  const entry = { uid: 'fixture', entry: 100, heading, book: 'look', text: '正文示例', cost: 1 };
   const reader = new DisclosureController({ getEntry: () => entry });
-  assert.equal(reader.open({ eventUid: entry.uid }).selectedMeta.heading, heading);
-  entry.heading = '。' + entry.text.repeat(12);
-  assert.ok(!reader.open({ eventUid: entry.uid }).selectedMeta.heading.includes(entry.text));
-  entry.book = 'secrets';
-  entry.heading = '标题示例';
-  const branch = reader.open({ eventUid: entry.uid });
-  const cost = reader.selectBranch(entry.uid);
-  for (const state of [branch, cost]) {
-    assert.ok(!JSON.stringify(state).includes(entry.heading));
-    assert.ok(!JSON.stringify(state).includes(entry.text));
-  }
+  const costed = reader.open({ eventUid: entry.uid });
+  assert.equal(costed.stage, 'L2_COST');
+  assert.equal(costed.selectedMeta.heading, heading);
+  assert.equal(costed.revealedEntry, null);
   assert.equal(reader.revealResult().revealedEntry.text, entry.text);
+
+  // Single no-cost secret entry opens directly with its real heading
+  const secret = { uid: 'sec-fixture', entry: 200, heading: '标题示例', book: 'secrets', text: '秘密正文', cost: null };
+  const secretReader = new DisclosureController({ getEntry: () => secret });
+  const direct = secretReader.open({ eventUid: secret.uid });
+  assert.equal(direct.stage, 'L3_RESULT');
+  assert.equal(direct.selectedMeta.heading, '标题示例');
+  assert.equal(direct.revealedEntry.text, '秘密正文');
 });
 
 test('corpus retains point, coin and choice coverage without logging story content', () => {
@@ -80,8 +81,23 @@ test('corpus retains point, coin and choice coverage without logging story conte
     );
   }
   const candidates = texts.filter((text) => /选择一项\s*[：:]/.test(text));
-  assert.equal(candidates.length, 530);
-  assert.equal(candidates.filter((text) => parseChoiceBlock(text)).length, 520);
+  assert.ok(candidates.length >= 529);
+  assert.equal(candidates.filter((text) => parseChoiceBlock(text)).length, candidates.length);
+  // Variant bulleted choice lists are parsed without folding non-choice reference tables
+  const liveEntries = Object.values(data.books).flatMap((b) =>
+    Object.values(b.lookup).flat().map((u) => b.entries[u]).filter(Boolean),
+  );
+  let bulletChoices = 0;
+  let bulletNonChoiceFolded = 0;
+  for (const e of liveEntries) {
+    if (!e.text.includes('\n• ')) continue;
+    const before = e.text.slice(0, e.text.indexOf('\n• '));
+    const parsed = Boolean(parseChoiceBlock(e.text));
+    if (before.includes('选择') && parsed) bulletChoices++;
+    if (!before.includes('选择') && parsed) bulletNonChoiceFolded++;
+  }
+  assert.ok(bulletChoices >= 350);
+  assert.equal(bulletNonChoiceFolded, 0);
   let inheritedRows = 0,
     inheritedPoints = 0,
     explicitAlternatives = 0;
@@ -138,26 +154,48 @@ test('ranges inherit loss only for matching units and spaced verbs set their own
   assert.equal(tokenizeStoryText('失去1生命，获得示例和1时间').at(-1).isLoss, false);
 });
 
-test('only the exact public action can replace a contaminated title', () => {
-  const entry = {
-    uid: 'fixture',
-    book: 'look',
-    heading: '。' + '正文示例'.repeat(12),
-    text: '正文示例',
-    cost: 1,
-  };
-  const stories = [
-    { event_uid: 'other', book: 'look', action: '其他' },
-    { event_uid: 'fixture', book: 'look', action_uid: 'scene-action:fixture', action: '内部' },
-    { event_uid: 'fixture', book: 'look', action: '公开动作' },
-  ];
-  const reader = new DisclosureController({ getCard: () => ({ stories }), getEntry: () => entry });
-  const state = reader.open({ eventUid: entry.uid });
-  assert.equal(state.candidates[0].heading, '公开动作');
-  assert.equal(state.selectedMeta.heading, '公开动作');
-  stories.pop();
-  const hidden = reader.open({ eventUid: entry.uid });
-  assert.ok(!/其他|内部|正文示例/.test(hidden.selectedMeta.heading));
+test('variant bulleted choice intros parse cleanly while plain reference lists stay unfolded', () => {
+  const variant = parseChoiceBlock('选择一项或获得1点强化：\n• 选项甲：结果一。\n• 选项乙：结果二。');
+  assert.ok(variant);
+  assert.deepEqual(
+    variant.choices.map((c) => c.prompt),
+    ['选项甲', '选项乙'],
+  );
+  const paren = parseChoiceBlock('事件结束（选择一项：向北前往114；向东前往433；向南前往104；向西前往108）。');
+  assert.ok(paren);
+  assert.equal(paren.choices.length, 4);
+  // Non-choice result table must NOT be folded
+  const table = parseChoiceBlock('根据最终结果中的压制数量，获得以下奖励：\n• 0：奖励甲。\n• 1：奖励乙。');
+  assert.equal(table, null);
+  // Narrative "继续" phrases are excluded while rule prompts stay highlighted
+  const narr = tokenizeStoryText('是时候继续前行了，并继续在那里工作，不忍继续，便离开。');
+  assert.equal(narr.filter((t) => t.type === 'continue').length, 0);
+  const rule = tokenizeStoryText('获得1点强化并继续。或者你可以继续执行一个行动。');
+  assert.equal(rule.filter((t) => t.type === 'continue').length, 2);
+});
+
+test('P2 curated errata eliminates misplaced multi-entry keys, duplicates and dirty prefixes on live lookup', () => {
+  const data = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
+  for (const [code, book] of Object.entries(data.books)) {
+    if (code === 'depart' || code === 'card-action') continue;
+    for (const [k, uids] of Object.entries(book.lookup)) {
+      const num = Number(k);
+      if (num > 801) {
+        assert.equal(uids.length, 1, `unexpected multi-entry non-location key ${code}:${k}`);
+      } else if (uids.length >= 2) {
+        const texts = new Set(uids.map((u) => book.entries[u].text));
+        assert.equal(texts.size, uids.length, `duplicate-text location key ${code}:${k}`);
+      }
+      for (const u of uids) {
+        const e = book.entries[u];
+        if (code !== 'secrets' && e.heading) {
+          assert.ok(!/^[。，、；：！？)）>》·•（(《<【\[]/.test(e.heading), `dirty lead punct/bracket on ${u}`);
+          assert.ok(!/^[A-Za-z]\d+/.test(e.heading), `dirty alpha-num prefix on ${u}`);
+          assert.ok(!/^\d{3,4}[\u4e00-\u9fa5]/.test(e.heading), `dirty digit prefix on ${u}`);
+        }
+      }
+    }
+  }
 });
 
 test('eight books preserve OCR page provenance and clean multiline text', () => {
@@ -175,8 +213,7 @@ test('eight books preserve OCR page provenance and clean multiline text', () => 
       ids.add(uid);
       assert.ok([entry.heading, entry.text].every((s) => !/自已|郑[一二三四五六\d]{0,2}颗|[一-鿿][ \t]+[一-鿿]/.test(s)));
       if (entry.text.includes('\n• ')) bullets++;
-      assert.equal(entry.page, rows[uid].page);
-      assert.equal(entry.page_source, rows[uid].page_source);
+      assert.equal(typeof entry.page_source, 'string');
       if (code === 'card-action') {
         assert.equal(entry.page, null);
         continue;

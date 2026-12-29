@@ -49,6 +49,14 @@ const displayEntryNumber = computed(() => {
   return n != null ? formatLocNumber(n) : '';
 });
 
+// M1: Only the purple Look storybook prints region letters (A-P) alongside location entry numbers.
+const lookRegion = computed(() => {
+  if (s.value.book !== 'look' || !store.db) return null;
+  const n = revealedEntry.value?.entry ?? selectedMeta.value?.entry ?? s.value.entryNum;
+  if (n == null) return null;
+  return store.db.getLocation(n)?.region || null;
+});
+
 const destinationChoices = computed(() => {
   const e = revealedEntry.value;
   if (!e || !store.db) return [];
@@ -262,7 +270,10 @@ function toggleChoice(idx) {
 
   <!-- L1_BRANCH: Show real headings (#12b) -->
   <div v-else-if="s.stage === 'L1_BRANCH'" class="reader-section">
-    <h3 class="panel-title">确认条目 · {{ displayEntryNumber }}</h3>
+    <div class="entry-head">
+      <h3 class="panel-title" style="margin: 0">确认条目 · {{ displayEntryNumber }}</h3>
+      <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
+    </div>
     <p class="muted-note">{{ s.ruleWarning || '请对照牌面，选择要执行的行动：' }}</p>
 
     <div class="branch-list">
@@ -277,8 +288,9 @@ function toggleChoice(idx) {
         <div class="branch-top">
           <span class="branch-book-dot" />
           <span class="branch-book">{{ c.bookLabel }}</span>
+          <span v-if="c.printedVerb" class="branch-dir">· {{ c.printedVerb }}</span>
           <span v-if="c.directionLabel" class="branch-dir">{{ c.directionLabel }}</span>
-          <span class="branch-arrow">{{ c.isSecret ? '谨慎开启 →' : '选择 →' }}</span>
+          <span class="branch-arrow">选择 →</span>
         </div>
         <!-- #12b Always display real action heading in L1 -->
         <div class="branch-heading">
@@ -294,6 +306,7 @@ function toggleChoice(idx) {
   <div v-else-if="s.stage === 'L2_COST'" class="reader-section">
     <div class="entry-head">
       <strong class="entry-num">{{ displayEntryNumber }}</strong>
+      <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
       <span class="skill-pill" :style="{ '--sk-color': bookMeta.color }">{{ actionLabel }}</span>
       <span v-if="selectedMeta?.directionLabel" class="dir-tag">{{ selectedMeta.directionLabel }}</span>
     </div>
@@ -329,6 +342,7 @@ function toggleChoice(idx) {
   <div v-else-if="s.stage === 'L3_RESULT' && revealedEntry" class="reader-section">
     <div class="entry-head">
       <strong class="entry-num">{{ displayEntryNumber }}</strong>
+      <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
       <span v-if="selectedMeta?.cost != null" class="cost-mini" :title="selectedMeta.costHint">
         费 {{ selectedMeta.cost }}
       </span>

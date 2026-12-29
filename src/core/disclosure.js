@@ -1,13 +1,11 @@
 /**
- * 3-Stage Progressive Disclosure & Spoiler-Safety State Machine (v2).
+ * 3-Stage Progressive Disclosure State Machine (v3).
  *
- * Fixes in v2:
- * - Secrets book ALWAYS masks `heading` at L1/L2 (prevents leaking puzzle answers/rewards).
- * - Multi-book card actions (`openCardActions`) list ALL books for a card at L1 without leaking cost/text.
- * - Depart (*) queries NEVER lock to a single eventUid — they filter all depart entries by exact
- *   compass direction token matching (including related diagonals per Vantage rulebook, without
- *   false `endsWith` matches like `'N/NW'` matching `'W'`).
- * - Caches query params for `backToL1()` so returning from L2 preserves filters & warnings.
+ * Keeps physical board-game structure:
+ * - Multi-branch or Depart (*) queries stop at L1_BRANCH with real printed action headings.
+ * - Costed actions stop at L2_COST (showing heading + cost strip) so result prose stays sealed until dice are rolled.
+ * - Single-entry no-cost entries (including direct Secrets jumps) proceed straight to L3_RESULT without artificial text masking.
+ * - Depart (*) queries filter by exact compass direction tokens (including related diagonals) and preserve filters on `backToL1()`.
  */
 
 import { BOOK_LABELS, DIR_LABELS } from './dataStore.js';
@@ -51,34 +49,9 @@ export function hasExtraActionHint(entry) {
   return Boolean(entry && EXTRA_ACTION_RE.test(entry.text || ''));
 }
 
-function safeHeadingForStage(entry, db) {
-  if (entry.book === 'secrets') {
-    return `秘密之书 · 条目 ${entry.entry}（点击确认展开）`;
-  }
+function entryHeading(entry) {
   const h = (entry.heading || '').trim();
-  if (!h) return `条目 ${entry.entry}`;
-  // Length and punctuation alone do not imply a spoiler. Some source headings
-  // start mid-sentence, duplicate body text or include explicit results.
-  const needsReview = (h.length > 35 && /获得|前往|失去|：|。/.test(h)) ||
-    /获得.+?\(\d{3,4}\)|前往地点\d{3,4}/.test(h);
-  if (!needsReview) return h;
-  const fragment = /^[。，、；）)]/.test(h) && /[。；].+/.test(h);
-  const result = /(?:获得|失去|前往|支付)[^。；]{0,30}(?:\d{3,4}|\d+\s*点|\$\d+)/.test(h);
-  const overlap = h.length >= 8 && /[。；]/.test(h) && Array.from(h).some((_, i) =>
-    i >= 7 && entry.text?.includes(h.slice(i - 7, i + 1)),
-  );
-  const prose = /。.*(?:获得|前往|如果|选择一项)|[（(](?:失去|支付)|[（(][^()（）]*$/.test(h);
-  if (fragment || result || overlap || prose) {
-    // Match the exact printed action, never another branch or a body excerpt.
-    const printed = db.getCard?.(entry.entry)?.stories?.find((action) =>
-      action.event_uid === entry.uid && action.book === entry.book &&
-      !action.action_uid?.startsWith('scene-action:'),
-    );
-    if (printed?.action) return printed.action;
-    const action = BOOK_LABELS[entry.book]?.replace(/故事书$/, '') || '行动';
-    return action + ' · 选项 ' + (entry.occurrence || 1);
-  }
-  return h;
+  return h || `条目 ${entry.entry}`;
 }
 
 export class DisclosureController {
@@ -137,23 +110,24 @@ export class DisclosureController {
     const bookRank = { move: 1, look: 2, engage: 3, help: 4, overpower: 5, take: 6, 'card-action': 7, secrets: 9 };
     const sorted = [...entries].sort((a, b) => (bookRank[a.book] ?? 8) - (bookRank[b.book] ?? 8));
 
-    const candidates = sorted.map((e) => ({
-      uid: e.uid,
-      book: e.book,
-      bookLabel: BOOK_LABELS[e.book] || e.book,
-      entry: e.entry,
-      direction: e.direction || '',
-      directionLabel: e.direction ? DIR_LABELS[e.direction] || e.direction : '',
-      isSecret: e.book === 'secrets',
-      // Spoiler-safe: for cards, show book label + printed verb (never secret answer or text!)
-      heading:
-        e.book === 'secrets'
-          ? `秘密之书（点击确认展开）`
-          : e.printedVerb
-            ? `${e.printedVerb}（${BOOK_LABELS[e.book] || e.book}）`
-            : `${BOOK_LABELS[e.book] || e.book} #${e.entry}`,
-      hasCost: e.cost !== null && e.cost !== undefined && String(e.cost).trim() !== '',
-    }));
+    const candidates = sorted.map((e) => {
+      const rawHeading = (e.heading || '').trim();
+      const fallbackHeading = e.printedVerb
+        ? `${e.printedVerb}（${BOOK_LABELS[e.book] || e.book}）`
+        : `${BOOK_LABELS[e.book] || e.book} #${e.entry}`;
+      return {
+        uid: e.uid,
+        book: e.book,
+        bookLabel: BOOK_LABELS[e.book] || e.book,
+        entry: e.entry,
+        direction: e.direction || '',
+        directionLabel: e.direction ? DIR_LABELS[e.direction] || e.direction : '',
+        isSecret: e.book === 'secrets',
+        printedVerb: e.printedVerb || '',
+        heading: rawHeading || fallbackHeading,
+        hasCost: e.cost !== null && e.cost !== undefined && String(e.cost).trim() !== '',
+      };
+    });
 
     this.state = {
       ...this._emptyState(),
@@ -170,7 +144,8 @@ export class DisclosureController {
   }
 
   /**
-   * Open a spoiler-safe query. Never jumps directly to L3_RESULT.
+   * Open a storybook query. Costed entries stop at L2_COST before revealing prose;
+   * multi-branch or depart (*) entries stop at L1_BRANCH; single no-cost entries go straight to L3_RESULT.
    */
   open(args) {
     let {
@@ -235,7 +210,7 @@ export class DisclosureController {
       direction: e.direction || '',
       directionLabel: e.direction ? DIR_LABELS[e.direction] || e.direction : '',
       isSecret: e.book === 'secrets',
-      heading: safeHeadingForStage(e, this.dataStore),
+      heading: entryHeading(e),
       hasCost: e.cost !== null && e.cost !== undefined && String(e.cost).trim() !== '',
     }));
 
@@ -252,7 +227,7 @@ export class DisclosureController {
       candidates,
     };
 
-    if (entries.length > 1 || book === 'secrets' || source === 'depart_star' || ruleWarning) {
+    if (entries.length > 1 || source === 'depart_star' || ruleWarning) {
       this.state = {
         ...base,
         stage: 'L1_BRANCH',
@@ -269,7 +244,7 @@ export class DisclosureController {
         selectedUid: only.uid,
         selectedMeta: {
           uid: only.uid,
-          heading: safeHeadingForStage(only, this.dataStore),
+          heading: entryHeading(only),
           direction: only.direction || '',
           directionLabel: only.direction ? DIR_LABELS[only.direction] || only.direction : '',
           cost: only.cost,
@@ -281,7 +256,17 @@ export class DisclosureController {
 
     this.state = {
       ...base,
-      stage: 'L1_BRANCH',
+      stage: 'L3_RESULT',
+      selectedUid: only.uid,
+      selectedMeta: {
+        uid: only.uid,
+        heading: entryHeading(only),
+        direction: only.direction || '',
+        directionLabel: only.direction ? DIR_LABELS[only.direction] || only.direction : '',
+        cost: null,
+        costHint: formatCostHint(null),
+      },
+      revealedEntry: only,
     };
     return this.state;
   }
@@ -312,7 +297,7 @@ export class DisclosureController {
         selectedUid: entry.uid,
         selectedMeta: {
           uid: entry.uid,
-          heading: safeHeadingForStage(entry, this.dataStore),
+          heading: entryHeading(entry),
           direction: entry.direction || '',
           directionLabel: entry.direction ? DIR_LABELS[entry.direction] || entry.direction : '',
           cost: entry.cost,
@@ -331,7 +316,7 @@ export class DisclosureController {
       selectedUid: entry.uid,
       selectedMeta: {
         uid: entry.uid,
-        heading: safeHeadingForStage(entry, this.dataStore),
+        heading: entryHeading(entry),
         direction: entry.direction || '',
         directionLabel: entry.direction ? DIR_LABELS[entry.direction] || entry.direction : '',
         cost: null,

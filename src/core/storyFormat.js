@@ -68,8 +68,10 @@ export function classifyPointToken(word) {
  * - Standalone skill/resource mentions like `1点压制`, `2点强化`, `失去1点生命值` (#5, #13)
  */
 const POINT_RE = /(获\s*得|失\s*去|恢\s*复|减\s*少|支\s*付|花\s*费|消\s*耗|增\s*加)?\s*(?:\$(\d+|X)|(?<!\d)(\d{1,2}|\d+(?=\s*点)|X)\s*(?:点|个|枚)?\s*(任意技能|随机技能|技能|生命值|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命|金币))/;
+// Exclude pure narrative verb phrases after "继续" (e.g. 继续前行/继续前进/继续在.../不忍继续) while preserving mechanical rule prompts.
+const CONTINUE_RE = /可以继续|(?<!不忍)继续(?!前行|前进|上路|旅程|旅行|游戏|在|朝着|朝另一|沿着|享用|注视|哭泣|繁茂|讲课|烹饪|谈话|着|待在|与|投入|加码|对抗|从|向[东南西北](?!、)|将网格)/;
 const TOKEN_RE = new RegExp(
-  POINT_RE.source + '|' + /\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}|可以继续|继续/.source,
+  POINT_RE.source + '|' + /\d{3,4}\s*[-–—~～]\s*\d{3,4}|\d{3,4}/.source + '|' + CONTINUE_RE.source,
   'g',
 );
 
@@ -276,10 +278,22 @@ function parseRunOnList(text) {
 
 export function parseChoiceBlock(text) {
   if (!text) return null;
-  const marker = text.match(/(?:从中选择|选择以下|选择其中|选择一项|你可以选择|请选择)(?:以下|其中)?(?:的一项|一项|一个|一种|之一)?\s*(?:[：:]|(?=[·•●▪◆○◦①]))/);
+  const primaryRe = /(?:从中选择|选择以下|选择其中|选择一项|你可以选择|请选择)(?:以下|其中)?(?:的一项|一项|一个|一种|之一)?\s*(?:[：:]|(?=[·•●▪◆○◦①]))/;
+  // Bullet-anchored fallback for conditional choice intros (e.g. "选择一项或获得1点强化：\n• ...", "选择你的回应：\n• ...")
+  // without folding non-choice reference tables or plain lists.
+  const bulletIntroRe = /(?:从中|可以|请|然后|并)?选择(?:[，,]?\s*项|一项[^。；\n：:]{0,36}|[^。；\n：:]{1,36}?)\s*[：:]\s*(?=[·•●▪◆○◦◉])/;
+  const marker = text.match(primaryRe) || text.match(bulletIntroRe);
   if (!marker) return null;
   const intro = text.slice(0, marker.index).trim();
-  const after = text.slice(marker.index + marker[0].length).trim();
+  let after = text.slice(marker.index + marker[0].length).trim();
+  // Unwrap parenthesized choice blocks such as "…（选择一项：甲；乙）。"
+  if (/[（(]$/.test(intro) && /[）)][。.]?$/.test(after)) {
+    const openCount = (after.match(/[（(]/g) || []).length;
+    const closeCount = (after.match(/[）)]/g) || []).length;
+    if (closeCount === openCount + 1) {
+      after = after.replace(/[）)]([。.]?)$/, '$1');
+    }
+  }
   const bullet = /[·•●▪◆○◦◉]|[①-⑨]|(?:^|[\s；;])(?:[1-9][、.]|[（(][1-9][）)])/g;
   const pieces = after.split(bullet).map(s => s.trim()).filter(Boolean);
   let block;

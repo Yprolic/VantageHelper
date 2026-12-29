@@ -27,7 +27,7 @@ test('Range references expand to separate chips', () => {
   assert.deepEqual(rangeTok.ids, [1137, 1138, 1139]);
 });
 
-test('#7 secret refs keep real entry numbers instead of masking to 密封条目', () => {
+test('#7 secret refs and headings keep real entry numbers and titles without artificial masking', () => {
   const e231 = db.getEntry('story:look:0231:01');
   const tokens = tokenizeStoryText(e231.text, e231.refs);
   const secretTok = tokens.find((t) => t.type === 'ref' && t.refType === 'secret');
@@ -37,9 +37,15 @@ test('#7 secret refs keep real entry numbers instead of masking to 密封条目'
   assert.ok(!secretTok.label.includes('密封条目'));
 
   const dc = new DisclosureController(db);
-  const st = dc.open({ book: 'secrets', entry: 233, source: 'free_lookup' });
-  assert.ok(st.candidates[0].heading.includes('233'));
-  assert.ok(!st.candidates[0].heading.includes('火花'));
+  const st = dc.open({ book: 'secrets', entry: 231, source: 'ref_jump' });
+  assert.equal(st.stage, 'L3_RESULT');
+  assert.equal(st.revealedEntry.entry, 231);
+  assert.ok(!st.selectedMeta.heading.includes('点击确认展开'));
+
+  // Cross-book card actions preserve real headings instead of replacing with generic labels
+  const cardSt = dc.openCardActions(1586);
+  assert.equal(cardSt.stage, 'L1_BRANCH');
+  assert.ok(cardSt.candidates.every((c) => !c.heading.includes('点击确认展开')));
 });
 
 test('#8 & #9 sessionTrail tracks path order and quick markers attach to nodes', () => {

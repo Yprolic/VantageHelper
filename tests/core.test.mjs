@@ -29,13 +29,20 @@ test('P0-1 & P0-4: ETL filters all scene-action:* and has zero ETL-broken event_
   assert.ok(store.getEntry('story:help:0031:02'));
 });
 
-test('P0-2: Secrets book masks heading at L1 so puzzle answers never spoil', () => {
+test('P0-2: Secrets entries open without text masking while still sealing costed entries at L2', () => {
   const dc = new DisclosureController(store);
-  const st = dc.open({ book: 'secrets', entry: 233, source: 'free_lookup' });
-  assert.equal(st.stage, 'L1_BRANCH');
-  assert.equal(st.revealedEntry, null);
-  assert.ok(!st.candidates[0].heading.includes('火花'), 'secret answer leaked in L1 heading!');
-  assert.ok(!st.candidates[0].heading.includes('1243'), 'secret reward leaked in L1 heading!');
+  // Single no-cost secret (231) goes straight to L3_RESULT
+  const stFree = dc.open({ book: 'secrets', entry: 231, source: 'ref_jump' });
+  assert.equal(stFree.stage, 'L3_RESULT');
+  assert.ok(stFree.revealedEntry);
+  assert.equal(stFree.revealedEntry.entry, 231);
+  assert.ok(stFree.selectedMeta.heading && !stFree.selectedMeta.heading.includes('密封条目'));
+
+  // Costed secret (233, cost=1) stops at L2_COST with real heading and seals prose until reveal
+  const stCost = dc.open({ book: 'secrets', entry: 233, source: 'free_lookup' });
+  assert.equal(stCost.stage, 'L2_COST');
+  assert.equal(stCost.revealedEntry, null);
+  assert.ok(stCost.selectedMeta.heading && !stCost.selectedMeta.heading.includes('点击确认展开'));
 });
 
 test('Multi-book card lookup exposes all applicable actions', () => {
@@ -164,12 +171,14 @@ test('Round 2 polish: null/X depart cost is never 0, dirty headings cleaned, 5-c
   assert.equal(route.found, true);
   assert.equal(route.hasVariableCost, true);
 
-  // P1-2: dirty headings stripped of region/cost prefixes & spoiler headings masked at L1
+  // P1-2: dirty headings stripped of region/cost prefixes & misplaced line-wrap split removed from lookup
   const e50 = store.getEntry('story:look:0050:01');
   assert.ok(e50 && !e50.heading.includes('(J)') && !e50.heading.includes('<4'));
   const dc = new DisclosureController(store);
   const st1339 = dc.open({ book: 'engage', entry: 1339, source: 'free_lookup' });
-  assert.ok(st1339.candidates.every((c) => !c.heading.includes('1481')));
+  assert.equal(st1339.stage, 'L2_COST');
+  assert.equal(st1339.candidates.length, 1);
+  assert.equal(st1339.selectedMeta.heading, '与智慧生物调情');
 
   // P2-2: globalAtlas.revealedRegions rolls back on story undo
   const evLook = ss.recordStoryReveal({
