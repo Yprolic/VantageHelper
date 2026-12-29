@@ -1,4 +1,5 @@
 import { parseChoiceBlock } from '../src/core/storyFormat.js';
+import { MemoryStorage, SessionStore } from '../src/core/sessionStore.js';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -183,6 +184,85 @@ try {
     console.log(theme, 'ok');
     await ctx.close();
   }
+
+  step = 'legacy atlas and real canvas clicks';
+  const memory = new MemoryStorage();
+  const fixture = new SessionStore(memory);
+  fixture.createSession({ players: [{ startLocation: 711 }] });
+  fixture.movePlayerTo(705, { reason: 'manual_set' });
+  fixture.movePlayerTo(392, { reason: 'manual_set' });
+  fixture.movePlayerTo(705, { reason: 'manual_set' });
+  const name = 'wanjing_helper_state_v1';
+  const value = memory.getItem(name);
+  const mapContext = await browser.newContext({
+    viewport: { width: 1440, height: 960 },
+    storageState: { cookies: [], origins: [{ origin: url, localStorage: [{ name, value }] }] },
+  });
+  const mapPage = await mapContext.newPage();
+  mapPage.setDefaultTimeout(5000);
+  // Record label centres as painted, leaving the app's hit testing and pointer events intact.
+  await mapPage.addInitScript(() => {
+    const paint = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (label, x, y, ...rest) {
+      if (this.canvas.matches('canvas.interactive')) {
+        this.canvas.centres ??= {};
+        this.canvas.centres[label] = { x, y };
+        if (label === '✳' && Math.abs(x - this.canvas.clientWidth / 2) < 2 && y < this.canvas.clientHeight / 2)
+          this.canvas.centres.northStar = { x, y };
+      }
+      return paint.call(this, label, x, y, ...rest);
+    };
+  });
+  await mapPage.goto(url);
+  const chart = mapPage.locator('canvas.interactive');
+  const pick = async (label) => {
+    await mapPage.waitForFunction((key) => document.querySelector('canvas.interactive')?.centres?.[key], label);
+    const position = await chart.evaluate((el, key) => el.centres[key], label);
+    await chart.click({ position });
+  };
+  const unchanged = async () => assert.ok(await mapPage.evaluate((k) => localStorage.getItem(k), name) === value);
+  const button = (text) => mapPage.getByRole('button', { name: text });
+  await pick('392');
+  await mapPage.locator('.toast-banner').waitFor();
+  assert.equal(await mapPage.locator('.atlas-canvas-wrap').getAttribute('data-trail-segments'), '1');
+  assert.equal(await mapPage.locator('.mode-large, .cost-strip').count(), 0);
+  assert.equal(await button('移至此地').count(), 0);
+  // Sample away from the arrowhead. The old diagonal was a solid orange stroke.
+  const strokes = await chart.evaluate((el) => ['392', '711'].map((key) => {
+    const a = el.centres['705'], b = el.centres[key];
+    const x = (a.x * 0.6 + b.x * 0.4) * el.width / el.clientWidth;
+    const y = (a.y * 0.6 + b.y * 0.4) * el.height / el.clientHeight;
+    const [r, g, bChannel, alpha] = el.getContext('2d').getImageData(x, y, 1, 1).data;
+    return alpha > 100 && r > g && g > bChannel;
+  }));
+  assert.deepEqual(strokes, [false, true]);
+  await unchanged();
+  step = 'canvas star disclosure';
+  await pick('northStar');
+  await mapPage.locator('.branch-btn').first().click();
+  await mapPage.locator('.sealed-stage .cost-strip').waitFor();
+  assert.equal(await mapPage.locator('.prose-body').count(), 0);
+  await button('误点撤销').click();
+  await unchanged();
+  for (const label of ['391', '711']) {
+    step = 'canvas preview and cancel';
+    await pick(label);
+    await button('确认前往').waitFor();
+    assert.equal(await mapPage.locator('.cost-strip .challenge-die').count(), 1);
+    assert.ok((await mapPage.locator('.cost-strip').getAttribute('aria-label')).includes(label));
+    assert.equal(await mapPage.locator('.mode-large').count(), 0);
+    await button('取消移动').click();
+    await unchanged();
+  }
+  step = 'canvas revisit and undo';
+  await pick('711');
+  await button('确认前往').click();
+  await mapPage.locator('.mode-large .primary').click();
+  assert.equal((await mapPage.locator('.loc-btn').innerText()).trim(), '711');
+  await button('撤销移动').click();
+  assert.equal((await mapPage.locator('.loc-btn').innerText()).trim(), '705');
+  await mapContext.close();
+  console.log('directed canvas travel ok');
 
   step = 'choice disclosure';
   const page = await browser.newPage();

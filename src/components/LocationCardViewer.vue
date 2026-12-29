@@ -69,13 +69,7 @@ function toggleCompact() {
       >
         {{ store.cardFilterEnabled ? '☀ 校准亮' : '原图' }}
       </button>
-      <template v-if="mode === 'large' && loc.id !== store.currentLocId">
-        <button v-if="store.currentLocId != null" type="button" class="mini-btn"
-          @click="store.routeTargetId = loc.id; closeLarge()">规划路线</button>
-        <button v-if="!store.isArchived" type="button" class="mini-btn"
-          @click="store.moveToLocation(loc.id, { reason: 'manual_set' })">移至此地</button>
-      </template>
-      <span v-else-if="mode === 'large'" class="hint">点背景收至左下角</span>
+      <span v-if="mode === 'large'" class="hint">点背景收至左下角</span>
       <div class="spacer" />
       <button v-if="mode === 'large'" type="button" class="mini-btn primary" @click="closeLarge">收起</button>
       <button v-if="mode !== 'large'" type="button" class="mini-btn" aria-label="放大查看" @click="expandCurrent">

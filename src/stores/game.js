@@ -188,13 +188,13 @@ export const useGameStore = defineStore('game', () => {
   });
 
   const cardMode = computed(() => {
-    if (cardExpandedId.value != null && isKnown(cardExpandedId.value)) return 'large';
     if (currentLocId.value == null || !isKnown(currentLocId.value)) return 'hidden';
+    if (cardExpandedId.value === currentLocId.value) return 'large';
     return cardCollapsed.value ? 'compact' : 'small';
   });
 
   const activeCardLocation = computed(() => {
-    const id = cardExpandedId.value != null ? cardExpandedId.value : currentLocId.value;
+    const id = currentLocId.value;
     return id != null ? getSafeLocation(id) : null;
   });
 
@@ -278,6 +278,23 @@ export const useGameStore = defineStore('game', () => {
     requestFly(ev.toLocId, 1, false);
   }
 
+  const canFollowStory = computed(() => {
+    const { stage, revealedEntry: entry } = readerState.value;
+    if (isArchived.value || isHistoryRead.value || stage !== 'L3_RESULT' || !entry || currentLocId.value == null)
+      return false;
+    // A location story belongs to its printed origin. Secrets and non-location cards have their own numbering.
+    return entry.book === 'secrets' || !db.value.getLocation(entry.entry) || entry.entry === currentLocId.value;
+  });
+
+  const returnLocation = computed(() => {
+    const entry = readerState.value.revealedEntry;
+    if (!/返回你最初进入/.test(entry?.text || '')) return null;
+    return [...(activeSession.value?.timeline || [])].reverse().find((ev) =>
+      ev.playerId === activePlayer.value?.id && ev.type === 'move' &&
+      db.value.getLocation(ev.toLocId)?.atlas?.z === -3 && db.value.getLocation(ev.fromLocId)?.atlas?.z !== -3
+    )?.fromLocId ?? null;
+  });
+
   function moveToLocation(id, opts = {}) {
     if (!ensureActiveSession()) return null;
     const numId = Number(id);
@@ -285,7 +302,22 @@ export const useGameStore = defineStore('game', () => {
       toast('请核对已抵达的地点编号');
       return null;
     }
-    const ev = sessionStore.movePlayerTo(numId, opts);
+    // Manual registration is only available before the first landing.
+    let move;
+    if (opts.reason === 'manual_set' && currentLocId.value == null) {
+      move = { reason: 'manual_set' };
+    } else {
+      const entry = readerState.value.revealedEntry;
+      if (!canFollowStory.value || opts.uid !== entry.uid) return null;
+      if (!entry.refs?.locations?.includes(numId) && numId !== returnLocation.value) return null;
+      move = {
+        reason: entry.book === 'depart' ? 'depart_star' : 'story_jump',
+        uid: entry.uid,
+        dir: entry.direction || '',
+        cost: entry.cost ?? null,
+      };
+    }
+    const ev = sessionStore.movePlayerTo(numId, move);
     finishMove(ev);
     return ev;
   }
@@ -346,18 +378,19 @@ export const useGameStore = defineStore('game', () => {
       selectedNodeId.value = null;
       return;
     }
-    if (!explored(node)) {
-      if (!ensureActiveSession()) return;
-      const dir = departure.value?.directionFor(node);
-      if (dir) {
-        chooseExitDirection(dir);
-      } else {
-        toast('该迷雾节点与当前位置不直接相连');
-      }
+    if (node.id === currentLocId.value) {
+      cardExpandedId.value = currentLocId.value;
       return;
     }
-    selectedNodeId.value = node.id;
-    cardExpandedId.value = node.id;
+    if (!ensureActiveSession()) return;
+    const direction = departure.value?.directionFor(node);
+    if (!direction) {
+      if (departure.value?.pending) resetReader();
+      toast('当前位置没有通往该地点的直接出口');
+      return;
+    }
+    cardExpandedId.value = null;
+    chooseExitDirection(direction);
   }
 
   function openStoryEntry(args) {
@@ -523,7 +556,7 @@ export const useGameStore = defineStore('game', () => {
       return;
     }
     resetReader();
-    if (cardExpandedId.value != null && !isKnown(cardExpandedId.value)) {
+    if (cardExpandedId.value !== currentLocId.value) {
       cardExpandedId.value = null;
     }
     toast('已撤销上一步');
@@ -750,6 +783,8 @@ export const useGameStore = defineStore('game', () => {
     chooseOpeningDie,
     applyOpeningMission,
     confirmOpeningLanding,
+    canFollowStory,
+    returnLocation,
     moveToLocation,
     openDeparturePanel,
     chooseExitDirection,

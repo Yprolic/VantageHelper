@@ -156,18 +156,19 @@ test('Round 2 polish: null/X depart cost is never 0, dirty headings cleaned, 5-c
   // P1-1: null and 'X' depart edges must be treated as variable cost (not 0!)
   const ss = new SessionStore(new MemoryStorage());
   ss.createSession({ name: 'Cost Test' });
-  ss.movePlayerTo(8, { reason: 'start_location' });
-  ss.movePlayerTo(97, { reason: 'depart_star', dir: 'W', cost: null, uid: 'story:test:null' });
-  ss.movePlayerTo(8, { reason: 'manual_set' });
-  ss.movePlayerTo(98, { reason: 'depart_star', dir: 'N', cost: 'X', uid: 'story:test:x' });
+  const [north, south] = ['north', 'south'].map((dir) => store.getEntry(store.getLocation(705).directions[dir].event_uid));
+  ss.movePlayerTo(705, { reason: 'start_location' });
+  ss.movePlayerTo(north.refs.locations[0], { reason: 'depart_star', dir: 'N', cost: null, uid: north.uid });
+  ss.movePlayerTo(705, { reason: 'manual_set' });
+  ss.movePlayerTo(south.refs.locations[0], { reason: 'depart_star', dir: 'S', cost: 'X', uid: south.uid });
   const g = buildAtlasView(store, ss.getActiveSession(), ss.getState().globalAtlas, 'session');
-  const eNull = g.edges.find((e) => e.to === 97 && e.type === 'depart');
-  const eX = g.edges.find((e) => e.to === 98 && e.type === 'depart');
+  const eNull = g.edges.find((e) => e.to === north.refs.locations[0] && e.type === 'depart');
+  const eX = g.edges.find((e) => e.to === south.refs.locations[0] && e.type === 'depart');
   assert.equal(eNull.isVariableCost, true);
   assert.equal(eNull.cost, null);
   assert.equal(eX.isVariableCost, true);
   assert.equal(eX.cost, null);
-  const route = findShortestPath(g, 8, 97, 'cost');
+  const route = findShortestPath(g, 705, north.refs.locations[0], 'cost');
   assert.equal(route.found, true);
   assert.equal(route.hasVariableCost, true);
 

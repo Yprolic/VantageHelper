@@ -1,3 +1,4 @@
+import { matchesCompassDirection } from './disclosure.js';
 import { formatLocNumber, DIR_TO_SHORT } from './dataStore.js';
 
 function parseEdgeCost(rawCost) {
@@ -94,12 +95,21 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
     ? globalAtlas?.discoveredDepartEdges || []
     : session?.discoveredDepartEdges || [];
 
-  const discoveredDepartByFromDir = new Map();
-  for (const e of departEdgesSource) {
-    const shortDir = DIR_TO_SHORT[e.dir] || e.dir;
-    const k = `${e.from}:${shortDir}`;
-    if (!discoveredDepartByFromDir.has(k)) discoveredDepartByFromDir.set(k, []);
-    discoveredDepartByFromDir.get(k).push(e);
+  // A saved discovery is evidence only for the matching printed star and revealed result.
+  // Never read a hidden destination card to infer a connection.
+  const discoveries = new Map();
+  for (const edge of departEdgesSource) {
+    const from = Number(edge.from);
+    const to = Number(edge.to);
+    if (!visitedSet.has(from) || !visitedSet.has(to)) continue;
+    const dir = DIR_TO_SHORT[edge.dir] || edge.dir;
+    const entry = dataStore.lookupBookEntries('depart', from).find((e) =>
+      (!edge.uid || edge.uid === e.uid) && e.direction === dir &&
+      (e.refs?.locations?.includes(to) || /返回你最初进入/.test(e.text)),
+    );
+    if (!entry) continue;
+    if (!discoveries.has(from)) discoveries.set(from, []);
+    discoveries.get(from).push({ ...edge, dir, to, uid: entry.uid });
   }
 
   for (const locId of visitedSet) {
@@ -127,63 +137,27 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
           label: `${shortDir} (1)`,
         });
       } else if (info.availability === 'storybook') {
-        const discovered = discoveredDepartByFromDir.get(`${locId}:${shortDir}`);
-        if (discovered && discovered.length > 0) {
-          for (const de of discovered) {
-            ensureNode(Number(de.to), visitedSet.has(Number(de.to)) ? 'visited' : 'adjacent_fog');
-            const edgeKey = `depart:${locId}:${shortDir}:${de.to}`;
-            const { cost: parsedCost, isVariableCost: isVar } = parseEdgeCost(de.cost);
-            edgesMap.set(edgeKey, {
-              id: edgeKey,
-              from: locId,
-              to: Number(de.to),
-              type: 'depart',
-              dir: shortDir,
-              cost: parsedCost,
-              rawCost: de.cost,
-              isVariableCost: isVar,
-              label: `${shortDir}* (${de.cost ?? '?'})`,
-            });
-          }
-        } else {
-          const stubId = `star:${locId}:${shortDir}`;
-          ensureNode(stubId, 'star_stub');
-          const edgeKey = `stub:${locId}:${shortDir}`;
-          edgesMap.set(edgeKey, {
-            id: edgeKey,
-            from: locId,
-            to: stubId,
-            type: 'star_stub',
-            dir: shortDir,
-            cost: null,
-            isVariableCost: false,
-            label: `${shortDir}*`,
+        for (const de of discoveries.get(locId) || []) {
+          if (!matchesCompassDirection(de.dir, shortDir)) continue;
+          const id = `depart:${locId}:${de.dir}:${de.to}`;
+          edgesMap.set(id, {
+            id, from: locId, to: de.to, type: 'depart', dir: de.dir, uid: de.uid,
+            ...parseEdgeCost(de.cost),
+            rawCost: de.cost,
+            label: `${de.dir}* (${de.cost ?? '?'})`,
           });
         }
+        // Keep the printed star clickable even after a previous departure was logged.
+        const stubId = `star:${locId}:${shortDir}`;
+        ensureNode(stubId, 'star_stub');
+        const id = `stub:${locId}:${shortDir}`;
+        edgesMap.set(id, {
+          id, from: locId, to: stubId, type: 'star_stub', dir: shortDir,
+          cost: null, isVariableCost: false, label: `${shortDir}*`,
+        });
       } else if (info.availability === 'blocked') {
         node.blockedDirs.push(shortDir);
       }
-    }
-  }
-
-  for (const de of departEdgesSource) {
-    const shortDir = DIR_TO_SHORT[de.dir] || de.dir;
-    ensureNode(Number(de.from), visitedSet.has(Number(de.from)) ? 'visited' : 'adjacent_fog');
-    ensureNode(Number(de.to), visitedSet.has(Number(de.to)) ? 'visited' : 'adjacent_fog');
-    const edgeKey = `depart:${de.from}:${shortDir}:${de.to}`;
-    if (!edgesMap.has(edgeKey)) {
-      const { cost: parsedCost, isVariableCost: isVar } = parseEdgeCost(de.cost);
-      edgesMap.set(edgeKey, {
-        id: edgeKey,
-        from: Number(de.from),
-        to: Number(de.to),
-        type: 'depart',
-        dir: shortDir,
-        cost: parsedCost,
-        rawCost: de.cost,
-        isVariableCost: isVar,
-        label: `${shortDir}* (${de.cost ?? '?'})`,
-      });
     }
   }
 
@@ -244,24 +218,14 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
   const fogCount = nodes.filter((n) => n.status === 'adjacent_fog').length;
   const stubCount = nodes.filter((n) => n.status === 'star_stub').length;
 
-  // Build ordered travel trail for current session (#8)
-  // Exclude non-adjacent manual jumps and teleports so long-distance manual_set never draws cross-map flylines (#4c).
-  const stepPairs = new Set();
-  for (const e of edges) {
-    if (e.type === 'direct' || e.type === 'depart') {
-      stepPairs.add(`${e.from}->${e.to}`);
-      stepPairs.add(`${e.to}->${e.from}`);
-    }
+  // Old logs are immutable. Only render a step with matching forward evidence.
+  const steps = new Map();
+  for (const edge of edges) {
+    if (edge.type !== 'direct' && edge.type !== 'depart') continue;
+    const key = `${edge.from}>${edge.to}`;
+    if (!steps.has(key)) steps.set(key, []);
+    steps.get(key).push(edge);
   }
-  const isAdjacentTrailStep = (fromId, toId, reason) => {
-    if (reason === 'direct_move' || reason === 'depart_star') return true;
-    if (reason === 'story_jump' || reason === 'opening_landing') return false;
-    if (stepPairs.has(`${fromId}->${toId}`)) return true;
-    const a = dataStore.getLocation(fromId)?.atlas;
-    const b = dataStore.getLocation(toId)?.atlas;
-    if (!a || !b || a.z !== b.z) return false;
-    return Math.hypot(wrap(b.x - a.x, 24), wrap(b.y - a.y, 25)) <= 1.5;
-  };
 
   const sessionTrail = [];
   if (session?.timeline?.length) {
@@ -269,7 +233,14 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
       if (ev.type === 'move' && ev.fromLocId != null && ev.toLocId != null && ev.fromLocId !== ev.toLocId) {
         const fromId = Number(ev.fromLocId);
         const toId = Number(ev.toLocId);
-        if (!isAdjacentTrailStep(fromId, toId, ev.reason || '')) continue;
+        if (!visitedSet.has(fromId) || !visitedSet.has(toId)) continue;
+        const dir = DIR_TO_SHORT[ev.dir] || ev.dir;
+        const valid = steps.get(`${fromId}>${toId}`)?.some((edge) => {
+          if (dir && dir !== edge.dir) return false;
+          if (ev.reason === 'depart_star') return edge.type === 'depart' && (!ev.uid || edge.uid === ev.uid);
+          return edge.type === 'direct' && (!ev.reason || ev.reason === 'direct_move' || ev.reason === 'manual_set');
+        });
+        if (!valid) continue;
         sessionTrail.push({
           from: fromId,
           to: toId,

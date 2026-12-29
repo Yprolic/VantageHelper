@@ -157,14 +157,14 @@ test('quick markers update the graph and can be removed', async (t) => {
   assert.ok(!game.nodeById.get(id).tags.includes('测试'));
 });
 
-test('clicking an explored map node opens LocationCardViewer directly; direct move buttons work in active session and are guarded when archived', async (t) => {
+test('clicking the current map node opens LocationCardViewer directly; direct move buttons work in active session and are guarded when archived', async (t) => {
   const { game } = await setup(t);
   land(game);
   const start = game.currentLocId;
   game.cardExpandedId = null;
   assert.equal(game.cardMode, 'small');
 
-  // Task 3: picking explored node directly opens LocationCardViewer
+  // Task 3: picking the current node directly opens LocationCardViewer
   const startNode = game.nodeById.get(start);
   game.handleCanvasNodePick(startNode);
   assert.equal(game.cardExpandedId, start);
@@ -242,4 +242,69 @@ test('clicking an explored map node opens LocationCardViewer directly; direct mo
     const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.ok(!src.includes('大区'), `unexpected 大区 remained in ${rel}`);
   }
+});
+
+
+test('map ignores historical non-exits and revisits via the same sealed one-die preview', async (t) => {
+  const { game } = await setup(t);
+  game.createNewSession({ players: [{ startLocation: 392 }] });
+  const store = game.sessionStore;
+  store.movePlayerTo(391, { reason: 'direct_move', dir: 'S' });
+  store.movePlayerTo(705, { reason: 'direct_move', dir: 'E' });
+  const before = store.exportJson();
+  const pick = (id) => game.handleCanvasNodePick(game.nodeById.get(id));
+  pick(392);
+  assert.equal(game.cardExpandedId, null);
+  assert.equal(game.departureState.pending, null);
+  assert.equal(game.moveToLocation(392, { reason: 'manual_set' }), null);
+  assert.equal(game.moveToLocation(392, { reason: 'direct_move' }), null);
+  game.cardExpandedId = 392;
+  assert.equal(game.cardMode, 'small');
+  assert.equal(game.activeCardLocation.id, 705);
+  for (const id of [711, 391]) {
+    pick(id);
+    assert.equal(game.departureState.pending.destination, id);
+    assert.equal(game.departureState.pending.cost, 1);
+    assert.equal(game.cardExpandedId, null);
+    game.resetReader();
+    assert.ok(store.exportJson() === before);
+  }
+  pick(391);
+  const move = game.confirmDirectDeparture();
+  assert.equal(move.reason, 'direct_move');
+  assert.equal(move.cost, 1);
+  assert.equal(move.wasNewInSession, false);
+  assert.equal(game.currentLocId, 391);
+  game.undoLastEvent(move.id);
+  assert.equal(game.currentLocId, 705);
+  assert.ok(game.isKnown(391));
+  game.finishCurrentSession({});
+  const archived = store.exportJson();
+  pick(391);
+  assert.equal(game.departureState.pending, null);
+  pick(705);
+  assert.equal(game.cardMode, 'large');
+  assert.ok(store.exportJson() === archived);
+});
+
+test('revealed departure allows its own result, never a jump from a reopened log', async (t) => {
+  const { game } = await setup(t);
+  game.createNewSession({ players: [{ startLocation: 705 }] });
+  game.handleCanvasNodePick(game.nodeById.get('star:705:N'));
+  assert.equal(game.readerState.stage, 'L1_BRANCH');
+  const uid = game.readerState.candidates[0].uid;
+  game.selectBranch(uid);
+  assert.equal(game.readerState.stage, 'L2_COST');
+  assert.equal(game.moveToLocation(392, { uid }), null);
+  game.revealStoryResult();
+  const to = game.readerState.revealedEntry.refs.locations[0];
+  const event = game.activeSession.timeline.at(-1);
+  assert.equal(game.moveToLocation(392, { uid }), null);
+  const move = game.moveToLocation(to, { uid });
+  assert.equal(move.reason, 'depart_star');
+  assert.equal(game.graph.sessionTrail.length, 1);
+  game.undoLastEvent(move.id);
+  game.reopenHistoryEntry(event);
+  assert.equal(game.moveToLocation(to, { uid }), null);
+  assert.equal(game.currentLocId, 705);
 });

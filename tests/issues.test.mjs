@@ -163,3 +163,23 @@ test('Character names and in-session goals remain consistent', () => {
   assert.equal(ss.getActiveSession().missionId, '1590');
   assert.deepEqual(ss.getActiveSession().destinyIds, ['1602']);
 });
+
+test('legacy diagonal moves do not create roads or orange trails in either atlas', () => {
+  const ss = new SessionStore(new MemoryStorage());
+  const session = ss.createSession({ players: [{ startLocation: 705 }] });
+  const exit = db.getLocation(705).directions.north;
+  const to = db.getEntry(exit.event_uid).refs.locations[0];
+  ss.movePlayerTo(to, { reason: 'depart_star', dir: 'N', uid: exit.event_uid });
+  ss.movePlayerTo(392, { reason: 'direct_move', dir: 'W' });
+  ss.movePlayerTo(705, { reason: 'manual_set' });
+  ss.movePlayerTo(392, { reason: 'direct_move' });
+  ss.movePlayerTo(705, { reason: 'depart_star', dir: 'W' });
+  const original = ss.exportJson();
+  for (const mode of ['session', 'global']) {
+    const g = buildAtlasView(db, session, ss.state.globalAtlas, mode);
+    assert.deepEqual(g.sessionTrail.map((e) => [e.from, e.to]), [[705, to], [to, 392]]);
+    assert.ok(!g.edges.some((e) => (e.from === 705 && e.to === 392) || (e.from === 392 && e.to === 705)));
+    assert.ok(g.nodes.some((n) => n.id === 'star:705:N'));
+    assert.ok(ss.exportJson() === original);
+  }
+});

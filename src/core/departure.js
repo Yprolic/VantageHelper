@@ -18,7 +18,7 @@ export class Departure {
     const from = this.store.getActivePlayer()?.currentLocation;
     const exits = this.db.getLocationSafeSummary(from)?.exits;
     if (!exits || !node) return null;
-    if (node.status === 'adjacent_fog') {
+    if (Number.isInteger(node.id) && node.id !== from) {
       return (
         Object.values(exits).find(
           (exit) => exit.availability === 'direct_adjacent' && exit.destination === node.id,

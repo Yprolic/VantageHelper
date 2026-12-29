@@ -85,13 +85,23 @@ test('two nearby stars open independent sealed entries; a foreign or mismatched 
   assert.equal(store.getActiveSession().timeline.length, 1);
 });
 
-test('remote frontier and visited nodes cannot trigger a direct confirmation', () => {
+test('remote frontier and the current node cannot move; visited direct exits can preview', () => {
   const { store, graph, find, departure } = fixture();
   const before = store.exportJson();
   assert.equal(departure.directionFor(find(8103)), null);
-  assert.equal(departure.directionFor(find(8102)), null);
+  assert.equal(departure.directionFor(find(8102)), 'west');
   assert.equal(departure.directionFor(find(8100)), null);
   assert.equal(departure.confirm(), null);
   assert.equal(searchNodes(graph, '8103').length, 0);
   assert.equal(store.exportJson(), before);
+});
+
+test('an incoming one-way edge never becomes a return exit or a reverse trail', () => {
+  const { db, store, departure } = fixture();
+  store.movePlayerTo(8101, { reason: 'direct_move', dir: 'E' });
+  let graph = buildAtlasView(db, store.getActiveSession(), store.state.globalAtlas);
+  assert.equal(departure.directionFor(graph.nodes.find((n) => n.id === 8100)), null);
+  store.movePlayerTo(8100, { reason: 'manual_set' });
+  graph = buildAtlasView(db, store.getActiveSession(), store.state.globalAtlas);
+  assert.deepEqual(graph.sessionTrail.map((e) => [e.from, e.to]), [[8100, 8101]]);
 });

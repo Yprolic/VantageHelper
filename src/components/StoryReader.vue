@@ -75,7 +75,7 @@ const revealButtonLabel = computed(() => {
 
 const destinationChoices = computed(() => {
   const e = revealedEntry.value;
-  if (!e || !store.db) return [];
+  if (!e || !store.canFollowStory) return [];
   // A shortcut must not reveal destinations in unopened outcomes.
   const block = choiceBlock.value;
   const visible = block && !showAllChoices.value
@@ -87,19 +87,7 @@ const destinationChoices = computed(() => {
   const ids = (e.refs?.locations || []).filter((id) =>
     id >= 8 && store.db.getLocation(id) && (!block || numbers.has(id)),
   );
-  if (/返回你最初进入/.test(visible)) {
-    const p = store.activePlayer;
-    const entry = [...(store.activeSession?.timeline || [])]
-      .reverse()
-      .find(
-        (a) =>
-          a.playerId === p?.id &&
-          a.type === 'move' &&
-          store.db.getLocation(a.toLocId)?.atlas?.z === -3 &&
-          store.db.getLocation(a.fromLocId)?.atlas?.z !== -3,
-      );
-    if (entry?.fromLocId) ids.push(entry.fromLocId);
-  }
+  if (/返回你最初进入/.test(visible) && store.returnLocation != null) ids.push(store.returnLocation);
   return [...new Set(ids)];
 });
 
@@ -118,12 +106,7 @@ function submitLocate() {
 
 function handleRefClick(tok) {
   if (tok.refType === 'location') {
-    store.moveToLocation(tok.id, {
-      reason: revealedEntry.value?.book === 'depart' ? 'depart_star' : 'story_jump',
-      dir: revealedEntry.value?.direction || '',
-      cost: revealedEntry.value?.cost ?? null,
-      uid: revealedEntry.value?.uid || null,
-    });
+    if (destinationChoices.value.includes(tok.id)) store.moveToLocation(tok.id, { uid: revealedEntry.value.uid });
   } else if (tok.refType === 'opening') {
     store.openOpeningGuide(tok.id);
   } else if (tok.refType === 'secret') {
@@ -249,17 +232,6 @@ function toggleChoice(idx) {
           ↶ 撤销移动
         </button>
       </div>
-      <form class="row" style="margin-top: 10px" @submit.prevent="submitLocate">
-        <input
-          v-model="locateInput"
-          style="flex: 1"
-          placeholder="手动登记已抵达地点编号"
-          inputmode="numeric"
-          maxlength="4"
-          required
-        />
-        <button type="submit">登记位置</button>
-      </form>
     </section>
 
     <!-- #2 Prominent opening guide ONLY before first landing; auto-hidden once landed or archived -->
