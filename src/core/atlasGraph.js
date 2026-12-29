@@ -1,5 +1,6 @@
 import { matchesCompassDirection } from './disclosure.js';
 import { formatLocNumber, DIR_TO_SHORT } from './dataStore.js';
+import { matchesStampQuery } from './locationStamps.js';
 
 function parseEdgeCost(rawCost) {
   if (rawCost === null || rawCost === undefined) {
@@ -17,7 +18,8 @@ function parseEdgeCost(rawCost) {
 }
 
 export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session') {
-  const isGlobal = mode === 'global';
+  const isBrowse = mode === 'browse';
+  const isGlobal = mode === 'global' || isBrowse;
   const visitedSet = new Set();
 
   if (isGlobal) {
@@ -32,7 +34,7 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
   }
 
   const currentLocsByPlayer = new Map();
-  if (session) {
+  if (session && !isBrowse) {
     for (const p of session.players || []) {
       if (p.currentLocation !== null && p.currentLocation !== undefined) {
         const lid = Number(p.currentLocation);
@@ -71,6 +73,11 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
           (isGlobal ? globalAtlas?.revealedRegions?.[String(id)] || null : null)
         : null;
 
+    const stamp =
+      visitedSet.has(id) && typeof id === 'number'
+        ? globalAtlas?.nodeStamps?.[String(id)] || null
+        : null;
+
     const node = {
       id,
       key,
@@ -78,10 +85,11 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
       status: playersHere.length > 0 ? 'current' : status,
       playersHere,
       region: visitedSet.has(id) ? revealedRegion : null,
-      past: !session?.visitedLocations?.includes(id),
+      past: isBrowse ? false : !session?.visitedLocations?.includes(id),
       visitCount: visitedSet.has(id) ? (isGlobal ? gInfo?.visitCount || 1 : 1) : 0,
       tags: ann.tags || [],
       note: ann.note || '',
+      stamp,
       usedActionsCount: usedActions.length,
       blockedDirs: [],
       x: 0,
@@ -124,6 +132,7 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
 
       if (info.availability === 'direct_adjacent' && info.destination != null) {
         const destId = Number(info.destination);
+        if (isBrowse && !visitedSet.has(destId)) continue;
         ensureNode(destId, visitedSet.has(destId) ? 'visited' : 'adjacent_fog');
         const edgeKey = `direct:${locId}:${shortDir}:${destId}`;
         edgesMap.set(edgeKey, {
@@ -149,9 +158,9 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
             label: `${de.dir}* (${de.cost ?? '?'})`,
           });
         }
-        // Only show the undiscovered * stub; once a departure in this direction is discovered,
-        // the real depart edge replaces it (re-departing remains available via ActionDock / 四向离开).
-        if (!hasDiscoveredDepart) {
+        // Only show the undiscovered * stub outside browse mode; once a departure in this direction
+        // is discovered, the real depart edge replaces it.
+        if (!hasDiscoveredDepart && !isBrowse) {
           const stubId = `star:${locId}:${shortDir}`;
           ensureNode(stubId, 'star_stub');
           const id = `stub:${locId}:${shortDir}`;
@@ -168,13 +177,16 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
 
   const jumpEdgesSource = isGlobal ? globalAtlas?.storyJumpEdges || [] : session?.storyJumpEdges || [];
   for (const je of jumpEdgesSource) {
-    ensureNode(Number(je.from), visitedSet.has(Number(je.from)) ? 'visited' : 'adjacent_fog');
-    ensureNode(Number(je.to), visitedSet.has(Number(je.to)) ? 'visited' : 'adjacent_fog');
+    const fromId = Number(je.from);
+    const toId = Number(je.to);
+    if (isBrowse && (!visitedSet.has(fromId) || !visitedSet.has(toId))) continue;
+    ensureNode(fromId, visitedSet.has(fromId) ? 'visited' : 'adjacent_fog');
+    ensureNode(toId, visitedSet.has(toId) ? 'visited' : 'adjacent_fog');
     const edgeKey = `jump:${je.from}:${je.to}:${je.uid || ''}`;
     edgesMap.set(edgeKey, {
       id: edgeKey,
-      from: Number(je.from),
-      to: Number(je.to),
+      from: fromId,
+      to: toId,
       type: 'jump',
       dir: '',
       cost: null,
@@ -233,7 +245,7 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
   }
 
   const sessionTrail = [];
-  if (session?.timeline?.length) {
+  if (!isBrowse && session?.timeline?.length) {
     for (const ev of session.timeline) {
       if (ev.type === 'move' && ev.fromLocId != null && ev.toLocId != null && ev.fromLocId !== ev.toLocId) {
         const fromId = Number(ev.fromLocId);
@@ -362,6 +374,7 @@ export function searchNodes(graph, query) {
     if (/^\d+$/.test(q)) return +q === n.id;
     if (/^[a-p]$/.test(q)) return n.region?.toLowerCase() === q;
     if (q.startsWith('#')) return n.tags.some((t) => t.toLowerCase() === q.slice(1));
+    if (n.stamp && matchesStampQuery(n.stamp, q)) return true;
     return n.note.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q));
   });
 }

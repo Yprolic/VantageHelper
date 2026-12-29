@@ -10,6 +10,8 @@
  *   cap awareness, and per-location extra-action exemptions.
  */
 
+import { isValidStampId } from './locationStamps.js';
+
 const STORAGE_KEY = 'wanjing_helper_state_v1';
 
 export const ENDING_TYPES = [
@@ -62,6 +64,7 @@ export class SessionStore {
         discoveredDepartEdges: [], // [{ from, dir, to, cost, uid }]
         storyJumpEdges: [], // [{ from, to, uid, label }]
         nodeNotes: {}, // { [locId]: { tags: [], note: '' } }
+        nodeStamps: {}, // { [locId]: 'triangle' | 'square' | 'circle' | 'diamond' | 'star' | 'flag' }
       },
     };
   }
@@ -751,6 +754,28 @@ export class SessionStore {
 
   getNodeAnnotation(locId) {
     return this.state.globalAtlas.nodeNotes[String(Number(locId))] || { tags: [], note: '' };
+  }
+
+  getLocationStamp(locId) {
+    if (locId == null) return null;
+    return this.state.globalAtlas.nodeStamps?.[String(Number(locId))] || null;
+  }
+
+  setLocationStamp(locId, stampId) {
+    const idNum = Number(locId);
+    if (!Number.isFinite(idNum)) return null;
+    const key = String(idNum);
+    if (!this.state.globalAtlas.nodeStamps) this.state.globalAtlas.nodeStamps = {};
+    if (!stampId) {
+      delete this.state.globalAtlas.nodeStamps[key];
+      this._save();
+      return null;
+    }
+    const clean = String(stampId).trim();
+    if (!isValidStampId(clean)) return this.state.globalAtlas.nodeStamps[key] || null;
+    this.state.globalAtlas.nodeStamps[key] = clean;
+    this._save();
+    return clean;
   }
 
   finishSession({ endingType = 'mission_victory', endingCode = '', summary = '' } = {}) {

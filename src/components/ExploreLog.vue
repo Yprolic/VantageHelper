@@ -121,6 +121,15 @@ function submitMemo() {
               定位
             </button>
             <button
+              v-if="ev.type === 'move' && ev.toLocId != null && store.canInspectLocationCard(ev.toLocId)"
+              type="button"
+              class="tiny-link"
+              @pointerdown.stop
+              @click="store.inspectLocationCard(ev.toLocId)"
+            >
+              看牌
+            </button>
+            <button
               v-if="ev.type === 'story' && ev.uid"
               type="button"
               class="tiny-link"

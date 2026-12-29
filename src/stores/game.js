@@ -7,6 +7,7 @@ import { buildAtlasView, explored, findShortestPath, searchNodes } from '../core
 import { Opening, openingId } from '../core/opening.js';
 import { Departure } from '../core/departure.js';
 import { skills } from '../core/art.js';
+import { getStampDef } from '../core/locationStamps.js';
 import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '../platform/index.js';
 import { useMediaPackStore } from './mediaPack.js';
 
@@ -29,7 +30,7 @@ export const useGameStore = defineStore('game', () => {
 
   // UI state
   const theme = ref(localStorage.getItem('atlas-theme') || 'warm');
-  const mode = ref('session'); // 'session' | 'global'
+  const mode = ref('session'); // 'session' | 'global' | 'browse'
   const activeTab = ref('book'); // 'book' | 'log' | 'session'
   const selectedBook = ref('move');
   const selectedNodeId = ref(null);
@@ -110,7 +111,13 @@ export const useGameStore = defineStore('game', () => {
     return Boolean(s && (s.status !== 'active' || s.ending));
   });
 
+  const isBrowseMode = computed(() => mode.value === 'browse');
+
   function ensureActiveSession() {
+    if (isBrowseMode.value) {
+      toast('当前处于浏览模式（只读），请切回「仅本局」或「跨局叠加」继续探索');
+      return false;
+    }
     if (!isArchived.value) return true;
     toast('当前对局已归档，请切换或新建进行中对局');
     return false;
@@ -134,6 +141,11 @@ export const useGameStore = defineStore('game', () => {
     return buildAtlasView(db.value, activeSession.value, sessionStore.state.globalAtlas, mode.value);
   });
 
+  const globalVisitedCount = computed(() => {
+    void rev.value;
+    return Object.keys(sessionStore.state.globalAtlas.visitedLocations || {}).length;
+  });
+
   const nodeById = computed(() => new Map(graph.value.nodes.map((n) => [n.id, n])));
 
   function isKnown(id) {
@@ -141,12 +153,51 @@ export const useGameStore = defineStore('game', () => {
     return Boolean(n && explored(n));
   }
 
+  function isVisitedInActiveSession(id) {
+    const numId = Number(id);
+    const s = activeSession.value;
+    if (!s || !Number.isFinite(numId)) return false;
+    if (s.visitedLocations?.includes(numId)) return true;
+    return Boolean(s.players?.some((p) => Number(p.currentLocation) === numId));
+  }
+
+  /**
+   * Strict spoiler-safe & mode-aware location card inspection permission:
+   * - `browse`: any historically visited location in globalAtlas (or active session).
+   * - `session` & `global`: ONLY locations visited in the active session (including archived active session).
+   *   In `global` mode, `past` nodes from other sessions NEVER open card artwork.
+   */
+  function canInspectLocationCard(id) {
+    const numId = Number(id);
+    if (!db.value || !Number.isInteger(numId) || numId < 8 || !db.value.getLocation(numId)) return false;
+    if (mode.value === 'browse') {
+      return Boolean(
+        sessionStore.state.globalAtlas.visitedLocations?.[numId] || isVisitedInActiveSession(numId),
+      );
+    }
+    return isVisitedInActiveSession(numId);
+  }
+
+  function inspectLocationCard(id) {
+    const numId = Number(id);
+    if (canInspectLocationCard(numId)) {
+      cardExpandedId.value = numId;
+      return true;
+    }
+    if (mode.value === 'global' && isKnown(numId)) {
+      toast('跨局叠加仅显示过往路径，需本局踏足或切至「浏览」模式查看原图');
+      return false;
+    }
+    return false;
+  }
+
   function getSafeLocation(id) {
     if (!db.value || !isKnown(id)) return null;
     const s = activeSession.value;
     const regionRevealed = Boolean(
       s?.revealedRegions?.[String(id)] ||
-        (mode.value === 'global' && sessionStore.state.globalAtlas.revealedRegions?.[String(id)]),
+        ((mode.value === 'global' || mode.value === 'browse') &&
+          sessionStore.state.globalAtlas.revealedRegions?.[String(id)]),
     );
     return db.value.getLocationSafeSummary(id, {
       usedActionUids: s?.usedLocationActions?.[id] || [],
@@ -189,15 +240,40 @@ export const useGameStore = defineStore('game', () => {
     };
   });
 
+  const inspectedCardId = computed(() => {
+    void rev.value;
+    const expanded = cardExpandedId.value;
+    if (expanded != null && canInspectLocationCard(expanded)) return Number(expanded);
+    return null;
+  });
+
   const cardMode = computed(() => {
+    if (inspectedCardId.value != null) return 'large';
+    if (isBrowseMode.value) return 'hidden';
     if (currentLocId.value == null || !isKnown(currentLocId.value)) return 'hidden';
-    if (cardExpandedId.value === currentLocId.value) return 'large';
     return cardCollapsed.value ? 'compact' : 'small';
   });
 
   const activeCardLocation = computed(() => {
+    if (inspectedCardId.value != null) {
+      return getSafeLocation(inspectedCardId.value);
+    }
+    if (isBrowseMode.value) return null;
     const id = currentLocId.value;
     return id != null ? getSafeLocation(id) : null;
+  });
+
+  const isViewingOtherCard = computed(
+    () => inspectedCardId.value != null && inspectedCardId.value !== currentLocId.value,
+  );
+
+  const activeCardContextLabel = computed(() => {
+    if (inspectedCardId.value == null) return '';
+    if (isBrowseMode.value) {
+      return inspectedCardId.value === currentLocId.value ? '当前位置' : '历史图鉴';
+    }
+    if (inspectedCardId.value !== currentLocId.value) return '本局已访';
+    return '';
   });
 
   const recentDirectMove = computed(() => {
@@ -217,11 +293,22 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function setMode(next) {
+    if (!['session', 'global', 'browse'].includes(next)) return;
     mode.value = next;
     selectedNodeId.value = null;
     routeTargetId.value = null;
+    cardExpandedId.value = null;
     resetReader();
     bump();
+    if (next === 'browse') {
+      const target =
+        (currentLocId.value != null && isKnown(currentLocId.value) ? currentLocId.value : null) ??
+        graph.value.nodes.find(explored)?.id ??
+        null;
+      if (target != null) requestFly(target, 0.85, false);
+    } else if (currentLocId.value != null) {
+      requestFly(currentLocId.value, 1, false);
+    }
   }
 
   function setTab(next) {
@@ -380,19 +467,63 @@ export const useGameStore = defineStore('game', () => {
       selectedNodeId.value = null;
       return;
     }
+
+    // Browse mode: clicking any historically visited location opens its card in read-only gallery view.
+    if (isBrowseMode.value) {
+      if (explored(node) && canInspectLocationCard(node.id)) {
+        selectedNodeId.value = node.id;
+        cardExpandedId.value = node.id;
+      }
+      return;
+    }
+
+    // Current location always opens its card directly (active or archived).
     if (node.id === currentLocId.value) {
       cardExpandedId.value = currentLocId.value;
       return;
     }
-    if (!ensureActiveSession()) return;
-    const direction = departure.value?.directionFor(node);
-    if (!direction) {
-      if (departure.value?.pending) resetReader();
-      toast('当前位置没有通往该地点的直接出口');
+
+    // Archived session: allow read-only inspection of ANY location visited in this archived session;
+    // block cross-session `past` nodes and unvisited fog cleanly.
+    if (isArchived.value) {
+      if (isVisitedInActiveSession(node.id) && canInspectLocationCard(node.id)) {
+        cardExpandedId.value = node.id;
+        return;
+      }
+      if (mode.value === 'global' && explored(node)) {
+        toast('跨局叠加仅显示过往路径，切至「浏览」模式可查看全部历史原图');
+        return;
+      }
+      ensureActiveSession();
       return;
     }
-    cardExpandedId.value = null;
-    chooseExitDirection(direction);
+
+    // Active session (`session` or `global`):
+    // 1. Direct exits (including revisiting an adjacent visited card) keep sealed departure / move preview.
+    const direction = departure.value?.directionFor(node);
+    if (direction) {
+      cardExpandedId.value = null;
+      chooseExitDirection(direction);
+      return;
+    }
+
+    // 2. Non-direct location visited earlier in THIS session -> open its card directly (read-only).
+    if (isVisitedInActiveSession(node.id) && canInspectLocationCard(node.id)) {
+      if (departure.value?.pending) resetReader();
+      cardExpandedId.value = node.id;
+      return;
+    }
+
+    // 3. Cross-session `past` node in `global` mode -> strictly forbid card viewing, show gentle guidance.
+    if (mode.value === 'global' && explored(node)) {
+      if (departure.value?.pending) resetReader();
+      toast('跨局叠加仅显示过往路径，需本局踏足或切至「浏览」模式查看原图');
+      return;
+    }
+
+    // 4. Remote unvisited fog / star stub -> no movement and never leak artwork.
+    if (departure.value?.pending) resetReader();
+    toast('当前位置没有通往该地点的直接出口');
   }
 
   function openStoryEntry(args) {
@@ -507,7 +638,7 @@ export const useGameStore = defineStore('game', () => {
   function commitRevealedStory() {
     const st = reader.value.getState();
     const e = st.revealedEntry;
-    if (!e || st.committedEventId || isArchived.value) {
+    if (!e || st.committedEventId || isArchived.value || isBrowseMode.value) {
       bump();
       return;
     }
@@ -697,35 +828,32 @@ export const useGameStore = defineStore('game', () => {
     bump();
   }
 
-  function setLocationRegion(locId, regionLetter) {
-    if (!ensureActiveSession()) return;
-    const clean = String(regionLetter || '')
-      .trim()
-      .toUpperCase();
-    if (!/^[A-P]$/.test(clean)) return;
-    sessionStore.revealRegion(locId, clean);
-    bump();
-    toast(`已记录地点 ${formatLocNumber(locId)} 所属区域：${clean}`);
+  function getLocationStamp(locId) {
+    void rev.value;
+    if (locId == null) return null;
+    return sessionStore.getLocationStamp(locId);
   }
 
-  function syncLocationRegion(locId) {
-    if (!ensureActiveSession()) return null;
-    const real = db.value?.getLocation(locId)?.region || null;
-    if (!real) {
-      toast('该地点暂无区域记录');
-      return null;
+  function setLocationStamp(locId, stampId) {
+    const numId = Number(locId);
+    if (!Number.isInteger(numId) || numId < 8) return null;
+    const exploredAnywhere =
+      isKnown(numId) ||
+      isVisitedInActiveSession(numId) ||
+      Boolean(sessionStore.state.globalAtlas.visitedLocations?.[numId]);
+    if (!exploredAnywhere) return null;
+
+    const current = sessionStore.getLocationStamp(numId);
+    const next = !stampId || current === stampId ? null : stampId;
+    const saved = sessionStore.setLocationStamp(numId, next);
+    bump();
+    if (saved) {
+      const def = getStampDef(saved);
+      toast(`已为地点 ${formatLocNumber(numId)} 印上${def?.label || ''}标记`);
+    } else if (current) {
+      toast(`已清除地点 ${formatLocNumber(numId)} 的印章`);
     }
-    sessionStore.revealRegion(locId, real);
-    bump();
-    toast(`已同步地点 ${formatLocNumber(locId)} 区域：${real}`);
-    return real;
-  }
-
-  function clearLocationRegion(locId) {
-    if (!ensureActiveSession()) return;
-    sessionStore.clearRegion(locId);
-    bump();
-    toast(`已清除地点 ${formatLocNumber(locId)} 的区域记录`);
+    return saved;
   }
 
   function finishCurrentSession(payload) {
@@ -818,7 +946,9 @@ export const useGameStore = defineStore('game', () => {
     activeSession,
     activePlayer,
     isArchived,
+    isBrowseMode,
     currentLocId,
+    globalVisitedCount,
     sessions,
     characters,
     graph,
@@ -828,13 +958,19 @@ export const useGameStore = defineStore('game', () => {
     readerState,
     openingState,
     departureState,
+    inspectedCardId,
     cardMode,
     activeCardLocation,
+    isViewingOtherCard,
+    activeCardContextLabel,
     recentDirectMove,
     init,
     toast,
     requestFly,
     isKnown,
+    isVisitedInActiveSession,
+    canInspectLocationCard,
+    inspectLocationCard,
     getSafeLocation,
     setTheme,
     setMode,
@@ -877,9 +1013,8 @@ export const useGameStore = defineStore('game', () => {
     setNodeAnnotation,
     addQuickMarker,
     removeQuickMarker,
-    setLocationRegion,
-    syncLocationRegion,
-    clearLocationRegion,
+    getLocationStamp,
+    setLocationStamp,
     finishCurrentSession,
     exportBackup,
     importBackup,

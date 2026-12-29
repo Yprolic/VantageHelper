@@ -3,6 +3,7 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { explored, wrap } from '@/core/atlasGraph.js';
 import { markerBadgeText } from '@/core/quickMarkers.js';
+import { drawStampVector } from '@/core/locationStamps.js';
 
 const store = useGameStore();
 
@@ -230,7 +231,8 @@ function draw() {
   const gold = dark ? '#fbbf24' : '#ea580c';
   const trailColor = dark ? '#f59e0b' : '#d97706';
   const blue = dark ? '#38bdf8' : '#2563eb';
-  const currentId = store.currentLocId;
+  const currentId = store.isBrowseMode ? null : store.currentLocId;
+  let renderedStamps = 0;
 
   hits = [];
 
@@ -540,6 +542,15 @@ function draw() {
       c.restore();
     }
 
+    // Zelda-inspired pure-vector geometric stamp medallion on top-left of explored nodes
+    if (n.stamp && (!lowZoom || store.isBrowseMode)) {
+      const stampR = lowZoom ? 6.5 : 8.5;
+      const sx = isHere ? x - 17 : lowZoom ? x - 10 : x - pillRadius(n.number) + 2;
+      const sy = isHere ? y - 16 : lowZoom ? y - 8 : y - 11;
+      drawStampVector(c, n.stamp, sx, sy, stampR, theme);
+      renderedStamps++;
+    }
+
     // #9 Quick marker badge above node
     const badge = markerBadgeText(n.tags, n.note);
     if (badge && !lowZoom) {
@@ -568,6 +579,8 @@ function draw() {
     wrapEl.value.dataset.uniqueCount = String(new Set(renderedIds).size);
     wrapEl.value.dataset.fogOrStars = String(renderedFogOrStars);
     wrapEl.value.dataset.trailSegments = String(trail.length);
+    wrapEl.value.dataset.stampCount = String(renderedStamps);
+    wrapEl.value.dataset.mode = store.mode;
   }
 }
 
@@ -719,13 +732,35 @@ watch(
       @wheel.prevent="onWheel"
     />
 
+    <!-- Browse Mode Status Badge -->
+    <div v-if="store.isBrowseMode && store.graph.stats.visitedCount > 0" class="browse-pill" role="status">
+      <strong>浏览模式</strong>
+      <span>已访 {{ store.graph.stats.visitedCount }} 处地点 · 点击任意地点欣赏原图</span>
+    </div>
+
     <!-- Empty state -->
     <div v-if="store.graph.stats.visitedCount === 0" class="blank-overlay">
-      <div class="blank-card">
+      <div v-if="store.isBrowseMode" class="blank-card">
+        <div class="blank-star">✧</div>
+        <h2>暂无历史探索记录</h2>
+        <p>在任意对局中完成首次着陆后，你踏足过的地点与路线都会收录于此，随时供全图鉴赏。</p>
+        <button type="button" class="primary" @click="store.setMode('session')">返回当前对局</button>
+      </div>
+      <div v-else class="blank-card">
         <div class="blank-star">✧</div>
         <h2>从这里启程</h2>
         <p>打开开局指引，选择角色、难度、使命与逃生舱，登记你的第一个着陆地点。</p>
-        <button type="button" class="primary" @click="store.openOpeningGuide(0)">打开开局指引 →</button>
+        <div class="row" style="justify-content: center">
+          <button type="button" class="primary" @click="store.openOpeningGuide(0)">打开开局指引 →</button>
+          <button
+            v-if="store.globalVisitedCount > 0"
+            type="button"
+            class="ghost"
+            @click="store.setMode('browse')"
+          >
+            浏览历史星图 ({{ store.globalVisitedCount }})
+          </button>
+        </div>
       </div>
     </div>
 
@@ -739,8 +774,8 @@ watch(
       <button
         type="button"
         class="home-btn"
-        aria-label="回到当前位置"
-        @click="flyToNode(store.currentLocId, 1, false)"
+        :aria-label="store.isBrowseMode ? '居中已访地点' : '回到当前位置'"
+        @click="flyToNode(store.isBrowseMode ? store.graph.nodes.find(explored)?.id : store.currentLocId, store.isBrowseMode ? 0.85 : 1, false)"
       >
         ⌖
       </button>
@@ -794,6 +829,29 @@ watch(
 
 .atlas-layer.interactive:active {
   cursor: grabbing;
+}
+
+.browse-pill {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.browse-pill strong {
+  color: var(--ink);
 }
 
 .blank-overlay {

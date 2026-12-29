@@ -245,7 +245,7 @@ test('clicking the current map node opens LocationCardViewer directly; direct mo
 });
 
 
-test('map ignores historical non-exits and revisits via the same sealed one-die preview', async (t) => {
+test('map opens session-visited non-exits for read-only card view and revisits direct exits via sealed one-die preview', async (t) => {
   const { game } = await setup(t);
   game.createNewSession({ players: [{ startLocation: 392 }] });
   const store = game.sessionStore;
@@ -253,14 +253,21 @@ test('map ignores historical non-exits and revisits via the same sealed one-die 
   store.movePlayerTo(705, { reason: 'direct_move', dir: 'E' });
   const before = store.exportJson();
   const pick = (id) => game.handleCanvasNodePick(game.nodeById.get(id));
+  // 392 was visited earlier in this session and is not a direct exit of 705 -> opens read-only card without moving
   pick(392);
-  assert.equal(game.cardExpandedId, null);
+  assert.equal(game.cardExpandedId, 392);
+  assert.equal(game.cardMode, 'large');
+  assert.equal(game.activeCardLocation.id, 392);
+  assert.equal(game.activeCardContextLabel, '本局已访');
   assert.equal(game.departureState.pending, null);
   assert.equal(game.moveToLocation(392, { reason: 'manual_set' }), null);
   assert.equal(game.moveToLocation(392, { reason: 'direct_move' }), null);
-  game.cardExpandedId = 392;
+  assert.ok(store.exportJson() === before);
+  // Closing returns corner preview to current location 705
+  game.cardExpandedId = null;
   assert.equal(game.cardMode, 'small');
   assert.equal(game.activeCardLocation.id, 705);
+  // Direct exits (including visited 391 and unvisited 711) still preview 1-die move
   for (const id of [711, 391]) {
     pick(id);
     assert.equal(game.departureState.pending.destination, id);
@@ -278,12 +285,17 @@ test('map ignores historical non-exits and revisits via the same sealed one-die 
   game.undoLastEvent(move.id);
   assert.equal(game.currentLocId, 705);
   assert.ok(game.isKnown(391));
+  // In an archived session, clicking any location visited in this session (391 or 705) opens its card cleanly read-only
   game.finishCurrentSession({});
   const archived = store.exportJson();
   pick(391);
   assert.equal(game.departureState.pending, null);
+  assert.equal(game.cardExpandedId, 391);
+  assert.equal(game.cardMode, 'large');
+  assert.equal(game.activeCardLocation.id, 391);
   pick(705);
   assert.equal(game.cardMode, 'large');
+  assert.equal(game.activeCardLocation.id, 705);
   assert.ok(store.exportJson() === archived);
 });
 

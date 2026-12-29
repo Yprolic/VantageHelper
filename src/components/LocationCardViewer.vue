@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { formatLocNumber } from '@/core/dataStore.js';
+import StampPicker from './StampPicker.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -75,12 +76,15 @@ function toggleCompact() {
 
     <div class="card-tools">
       <strong class="card-num">{{ formatLocNumber(loc.id) }}</strong>
+      <span v-if="store.activeCardContextLabel" class="card-context-pill">
+        {{ store.activeCardContextLabel }}
+      </span>
       <span
-        v-if="store.currentSafeLocation?.region"
+        v-if="loc.region"
         class="card-region-pill"
-        :title="`所属区域 ${store.currentSafeLocation.region}`"
+        :title="`所属区域 ${loc.region}`"
       >
-        {{ store.currentSafeLocation.region }}区
+        {{ loc.region }}区
       </span>
       <button
         type="button"
@@ -90,9 +94,14 @@ function toggleCompact() {
       >
         {{ store.cardFilterEnabled ? '☀ 校准亮' : '原图' }}
       </button>
-      <span v-if="mode === 'large'" class="hint">点背景收至左下角</span>
+      <StampPicker v-if="mode === 'large'" :loc-id="loc.id" placement="up" compact />
+      <span v-if="mode === 'large' && !store.isViewingOtherCard && !store.isBrowseMode" class="hint">
+        点背景收至左下角
+      </span>
       <div class="spacer" />
-      <button v-if="mode === 'large'" type="button" class="mini-btn primary" @click="closeLarge">收起</button>
+      <button v-if="mode === 'large'" type="button" class="mini-btn primary" @click="closeLarge">
+        {{ store.isViewingOtherCard || store.isBrowseMode ? '关闭' : '收起' }}
+      </button>
       <button v-if="mode !== 'large'" type="button" class="mini-btn" aria-label="放大查看" @click="expandCurrent">
         ⤢
       </button>
@@ -119,7 +128,7 @@ function toggleCompact() {
   border: 1px solid var(--border);
   background: var(--card);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
-  overflow: hidden;
+  overflow: visible;
   transition: width 0.2s ease, transform 0.2s ease;
 }
 
@@ -149,6 +158,7 @@ function toggleCompact() {
   cursor: pointer;
   background: #111;
   overflow: hidden;
+  border-radius: 13px 13px 0 0;
   flex: 1 1 auto;
 }
 
@@ -195,9 +205,26 @@ function toggleCompact() {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
   padding: 7px 10px;
   background: var(--card);
   border-top: 1px solid var(--border);
+  border-radius: 0 0 13px 13px;
+}
+
+.mode-compact .card-tools {
+  border-top: none;
+  border-radius: 13px;
+}
+
+.card-context-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--ink) 28%, var(--border));
 }
 
 .card-region-pill {

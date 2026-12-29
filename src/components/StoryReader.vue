@@ -8,37 +8,11 @@ import BookSelector from './BookSelector.vue';
 import CostStrip from './CostStrip.vue';
 import StoryTokens from './StoryTokens.vue';
 import OpeningGuide from './OpeningGuide.vue';
+import StampPicker from './StampPicker.vue';
 
 const store = useGameStore();
 const lookupInput = ref('');
 const locateInput = ref('');
-const REGION_LETTERS = 'ABCDEFGHIJKLMNOP'.split('');
-const regionPickerOpen = ref(false);
-
-watch(
-  () => store.currentLocId,
-  () => {
-    regionPickerOpen.value = false;
-  },
-);
-
-function pickRegion(letter) {
-  if (store.currentLocId == null) return;
-  store.setLocationRegion(store.currentLocId, letter);
-  regionPickerOpen.value = false;
-}
-
-function syncRegion() {
-  if (store.currentLocId == null) return;
-  store.syncLocationRegion(store.currentLocId);
-  regionPickerOpen.value = false;
-}
-
-function clearRegion() {
-  if (store.currentLocId == null) return;
-  store.clearLocationRegion(store.currentLocId);
-  regionPickerOpen.value = false;
-}
 
 // #15 Interactive "选择一项" reveal state
 const revealedChoiceIndexes = ref(new Set());
@@ -208,6 +182,15 @@ function toggleChoice(idx) {
       <div class="row" style="margin-top: 8px">
         <button type="button" class="ghost" @click="store.resetReader()">取消移动</button>
         <button type="button" class="ghost" @click="store.openDeparturePanel()">重选方向</button>
+        <button
+          v-if="store.canInspectLocationCard(store.departureState.pending.destination)"
+          type="button"
+          class="ghost"
+          @pointerdown.stop
+          @click="store.inspectLocationCard(store.departureState.pending.destination)"
+        >
+          查看原图
+        </button>
       </div>
     </template>
   </div>
@@ -233,49 +216,25 @@ function toggleChoice(idx) {
     </form>
     <p class="muted-note">选择故事书并输入编号，费用与正文按规则分阶段揭示。</p>
 
-    <p v-if="store.isArchived" class="archived-notice">
-      当前为已归档对局（只读复盘模式），如需继续探索请在「对局」中切换或新建进行中对局。
+    <p v-if="store.isBrowseMode" class="archived-notice">
+      当前为全图浏览模式（只读鉴赏），点击左侧地图任意历史去过的地点即可欣赏原图或加盖印章。
+    </p>
+    <p v-else-if="store.isArchived" class="archived-notice">
+      当前为已归档对局（只读复盘模式），点击地图中本局踏足过的任意地点可查看原图；如需继续探索请切换或新建对局。
     </p>
     <section v-if="store.currentLocId != null" class="card-box">
       <div class="row" style="justify-content: space-between; margin-bottom: 8px">
-        <strong>当前位置 · {{ formatLocNumber(store.currentLocId) }}</strong>
-        <button
-          type="button"
-          class="region-trigger"
-          :class="{ recorded: Boolean(store.currentSafeLocation?.region) }"
-          :title="store.currentSafeLocation?.region ? `当前已记录区域 ${store.currentSafeLocation.region}，点击修改` : '记录当前地点所属区域（A-P）'"
-          @click="regionPickerOpen = !regionPickerOpen"
-        >
-          {{ store.currentSafeLocation?.region ? `区域 ${store.currentSafeLocation.region}` : '+ 记录区域' }}
-        </button>
-      </div>
-      <div v-if="regionPickerOpen" class="region-picker">
-        <div class="region-grid">
-          <button
-            v-for="letter in REGION_LETTERS"
-            :key="letter"
-            type="button"
-            class="region-btn"
-            :class="{ active: store.currentSafeLocation?.region === letter }"
-            @click="pickRegion(letter)"
-          >
-            {{ letter }}
-          </button>
-        </div>
-        <div class="row region-picker-actions">
-          <button type="button" class="ghost tiny-ref" @click="syncRegion">同步真实区域</button>
-          <button
+        <div class="row" style="gap: 6px">
+          <strong>当前位置 · {{ formatLocNumber(store.currentLocId) }}</strong>
+          <span
             v-if="store.currentSafeLocation?.region"
-            type="button"
-            class="ghost tiny-ref"
-            @click="clearRegion"
+            class="region-tag"
+            :title="`已揭示区域 ${store.currentSafeLocation.region}`"
           >
-            清除
-          </button>
-          <button type="button" class="ghost tiny-ref" style="margin-left: auto" @click="regionPickerOpen = false">
-            收起
-          </button>
+            {{ store.currentSafeLocation.region }}
+          </span>
         </div>
+        <StampPicker :loc-id="store.currentLocId" placement="down" />
       </div>
       <div class="row">
         <button type="button" @pointerdown.stop @click="store.cardExpandedId = store.currentLocId">查看地点牌</button>
@@ -561,49 +520,6 @@ function toggleChoice(idx) {
 .region-tag {
   min-width: 24px;
   text-align: center;
-}
-.region-trigger {
-  font-size: 12px;
-  font-weight: 700;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--shade);
-  border: 1px dashed var(--border);
-  color: var(--muted);
-}
-.region-trigger.recorded {
-  border-style: solid;
-  color: var(--ink);
-}
-.region-picker {
-  margin-bottom: 10px;
-  padding: 8px;
-  border-radius: 10px;
-  background: var(--shade);
-  border: 1px solid var(--border);
-}
-.region-grid {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 4px;
-}
-.region-btn {
-  padding: 4px 0;
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 6px;
-  background: var(--page);
-  border: 1px solid var(--border);
-  color: var(--ink);
-}
-.region-btn.active {
-  background: var(--ink);
-  color: var(--page);
-  border-color: var(--ink);
-}
-.region-picker-actions {
-  margin-top: 6px;
-  gap: 6px;
 }
 .archived-notice {
   margin: 0 0 8px;

@@ -223,10 +223,13 @@ try {
   const unchanged = async () => assert.ok(await mapPage.evaluate((k) => localStorage.getItem(k), name) === value);
   const button = (text) => mapPage.getByRole('button', { name: text });
   await pick('392');
-  await mapPage.locator('.toast-banner').waitFor();
+  await mapPage.locator('.location-card-box.mode-large').waitFor();
+  assert.equal((await mapPage.locator('.mode-large .card-num').innerText()).trim(), '392');
   assert.equal(await mapPage.locator('.atlas-canvas-wrap').getAttribute('data-trail-segments'), '1');
-  assert.equal(await mapPage.locator('.mode-large, .cost-strip').count(), 0);
+  assert.equal(await mapPage.locator('.cost-strip').count(), 0);
   assert.equal(await button('移至此地').count(), 0);
+  await mapPage.locator('.mode-large .primary').click();
+  assert.equal(await mapPage.locator('.mode-large').count(), 0);
   // Sample away from the arrowhead. The old diagonal was a solid orange stroke.
   const strokes = await chart.evaluate((el) => ['392', '711'].map((key) => {
     const a = el.centres['705'], b = el.centres[key];

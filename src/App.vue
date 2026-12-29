@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { formatLocNumber } from '@/core/dataStore.js';
+import { getStampDef, stampColor } from '@/core/locationStamps.js';
 import AtlasCanvas from './components/AtlasCanvas.vue';
 import LocationCardViewer from './components/LocationCardViewer.vue';
 import StoryReader from './components/StoryReader.vue';
@@ -90,7 +91,7 @@ onMounted(() => {
           <input
             ref="searchInput"
             v-model="searchQuery"
-            placeholder="搜索编号 / 区域 / 标记"
+            placeholder="搜索编号 / 区域 / 印章"
             @focus="searchOpen = true"
             @blur="setTimeout(() => (searchOpen = false), 180)"
           />
@@ -104,18 +105,39 @@ onMounted(() => {
             >
               <strong>{{ formatLocNumber(n.id) }}</strong>
               <span v-if="n.region" class="finder-region" :title="`区域 ${n.region}`">{{ n.region }}</span>
+              <span
+                v-if="n.stamp && getStampDef(n.stamp)"
+                class="finder-stamp"
+                :style="{ color: stampColor(n.stamp, store.theme) }"
+                :title="getStampDef(n.stamp).label"
+              >
+                <svg viewBox="0 0 24 24" class="finder-stamp-svg" aria-hidden="true">
+                  <path
+                    :d="getStampDef(n.stamp).svgPath"
+                    :fill="n.stamp === 'circle' ? 'none' : 'currentColor'"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linejoin="round"
+                  />
+                  <circle v-if="n.stamp === 'circle'" cx="12" cy="12" r="2.6" fill="currentColor" />
+                </svg>
+                {{ getStampDef(n.stamp).label }}
+              </span>
               <span v-if="n.tags?.length" class="finder-tag">{{ n.tags[0] }}</span>
             </button>
             <div v-if="searchResults.length === 0" class="finder-empty">无匹配已探索节点</div>
           </div>
         </div>
 
-        <div class="seg">
+        <div class="seg mode-seg" role="group" aria-label="地图视图模式">
           <button type="button" :class="{ on: store.mode === 'session' }" @click="store.setMode('session')">
             仅本局
           </button>
           <button type="button" :class="{ on: store.mode === 'global' }" @click="store.setMode('global')">
             跨局叠加
+          </button>
+          <button type="button" :class="{ on: store.mode === 'browse' }" @click="store.setMode('browse')">
+            浏览
           </button>
         </div>
 
@@ -262,6 +284,19 @@ onMounted(() => {
   border: 1px solid var(--border);
   min-width: 22px;
   text-align: center;
+}
+
+.finder-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.finder-stamp-svg {
+  width: 13px;
+  height: 13px;
 }
 
 .finder-empty {
