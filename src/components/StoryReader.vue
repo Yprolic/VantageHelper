@@ -416,7 +416,7 @@ function toggleChoice(idx) {
         class="ghost"
         @click="store.openPdf(revealedEntry.book, revealedEntry.page)"
       >
-        校对原书 · 第 {{ revealedEntry.page || 1 }} 页
+        校对原书 · 第 {{ revealedEntry.page || 1 }} 页{{ revealedEntry.page_source === 'inferred' ? '（推算）' : '' }}
       </button>
       <div class="row">
         <button

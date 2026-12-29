@@ -63,6 +63,7 @@ function pointClass(tok) {
 
 <style scoped>
 .story-tokens {
+  white-space: pre-line;
   line-height: 1.75;
   word-break: break-word;
 }

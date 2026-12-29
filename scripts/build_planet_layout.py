@@ -252,7 +252,7 @@ for i in (910, 1442, 1444, 1446, 1518, 1578, 1579):
             st["fallbackPage"] = 31 if i == 910 else 34
 assert (
     sum("mergedNumber" in e for e in depart) == 27
-    and sum("page" in e for e in depart) == 32
+    and all(e.get("page") for e in depart)
 )
 data_path.write_text(
     json.dumps(a, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"

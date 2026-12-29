@@ -67,8 +67,8 @@ test('corpus retains point, coin and choice coverage without logging story conte
   const bare =
     /(?:获得|失去|恢复|减少|支付)\s*(?:\d+|X)\s*个?(?:任意技能|随机技能|移动|查看|接触|交流|帮助|协助|获取|压制|强化|时间|士气|生命)/g;
   for (const [pattern, minimum] of [
-    [bare, 53],
-    [/\$\d+/g, 613],
+    [bare, 14],
+    [/\$\d+/g, 616],
   ]) {
     const rows = texts.filter((text) => text.match(pattern));
     assert.ok(rows.length >= minimum);
@@ -80,8 +80,8 @@ test('corpus retains point, coin and choice coverage without logging story conte
     );
   }
   const candidates = texts.filter((text) => /选择一项\s*[：:]/.test(text));
-  assert.equal(candidates.length, 482);
-  assert.equal(candidates.filter((text) => parseChoiceBlock(text)).length, 469);
+  assert.equal(candidates.length, 530);
+  assert.equal(candidates.filter((text) => parseChoiceBlock(text)).length, 520);
   let inheritedRows = 0,
     inheritedPoints = 0,
     explicitAlternatives = 0;
@@ -102,7 +102,7 @@ test('corpus retains point, coin and choice coverage without logging story conte
     )
       explicitAlternatives++;
   }
-  assert.deepEqual([inheritedRows, inheritedPoints, explicitAlternatives], [17, 19, 2]);
+  assert.deepEqual([inheritedRows, inheritedPoints, explicitAlternatives], [18, 20, 0]);
 });
 
 test('unlabelled offers keep common instructions separate and reject fragments', () => {
@@ -158,4 +158,38 @@ test('only the exact public action can replace a contaminated title', () => {
   stories.pop();
   const hidden = reader.open({ eventUid: entry.uid });
   assert.ok(!/其他|内部|正文示例/.test(hidden.selectedMeta.heading));
+});
+
+test('eight books preserve OCR page provenance and clean multiline text', () => {
+  const { books, meta } = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
+  const snapshot = JSON.parse(readFileSync(new URL('../data/ocr-rebuilt-stories.json', import.meta.url)));
+  const pages = new Map(meta.pdfs.map((p) => [p.code, p.pages]));
+  const ids = new Set();
+  let exact = 0, total = 0, bullets = 0;
+  assert.equal(Object.keys(books).length, 9);
+  for (const [code, book] of Object.entries(books)) {
+    const rows = snapshot.books[code].entries;
+    assert.equal(Object.keys(rows).length, Object.keys(book.entries).length);
+    for (const [uid, entry] of Object.entries(book.entries)) {
+      assert.ok(!ids.has(uid) && rows[uid]?.uid === uid && entry.uid === uid);
+      ids.add(uid);
+      assert.ok([entry.heading, entry.text].every((s) => !/自已|郑[一二三四五六\d]{0,2}颗|[一-鿿][ \t]+[一-鿿]/.test(s)));
+      if (entry.text.includes('\n• ')) bullets++;
+      assert.equal(entry.page, rows[uid].page);
+      assert.equal(entry.page_source, rows[uid].page_source);
+      if (code === 'card-action') {
+        assert.equal(entry.page, null);
+        continue;
+      }
+      total++;
+      assert.ok(Number.isInteger(entry.page) && entry.page > 0 && entry.page <= pages.get(code));
+      if (entry.page_source === 'ocr_exact') exact++;
+    }
+  }
+  assert.equal(ids.size, 7166);
+  assert.equal(total, 7165);
+  assert.ok(exact / total >= 0.95);
+  assert.ok(bullets >= 427);
+  const block = parseChoiceBlock('选择一项：\n• 甲：示例一\n• 乙：示例二');
+  assert.deepEqual(block.choices.map((c) => c.outcome), ['示例一', '示例二']);
 });

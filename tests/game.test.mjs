@@ -88,13 +88,14 @@ test('PDF uses the confirmed asset and defaults to page one', async (t) => {
   const { game, opened } = await setup(t);
   const { code, pdf } = raw.meta.pdfs[0];
   game.openPdf(code);
-  game.openPdf(code, 3);
+  const actual = Object.values(raw.books[code].entries).find((e) => e.page_source === 'ocr_exact' && e.page > 3);
+  game.openPdf(actual.book, actual.page);
   game.openPdf(code, null);
   window.confirm = () => false;
   game.openPdf(code);
   assert.deepEqual(
     opened,
-    [1, 3, 1].map((n) => '/tts_pack/' + pdf + '#page=' + n),
+    [1, actual.page, 1].map((n) => '/tts_pack/' + pdf + '#page=' + n),
   );
 });
 

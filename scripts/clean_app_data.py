@@ -28,6 +28,7 @@ MISPLACED_UIDS = {
 
 TEXT_REPLACEMENTS = [
     (re.compile(r"(\d+)点化(?![学能])"), r"\1点强化"),
+    (re.compile(r"郑([一二三四五六\d]{0,2})颗"), r"掷\1颗"),
     (re.compile(r"屁护所"), "庇护所"),
     (re.compile(r"啃食\s+部分"), "啃食一部分"),
     (re.compile(r"安全饮用\s+得1点生命\)"), "安全饮用（获得1点生命）"),
@@ -35,9 +36,9 @@ TEXT_REPLACEMENTS = [
     (re.compile(r"治炼工"), "冶炼工"),
 ]
 
-# Dirty OCR prefixes at the start of headings, e.g. "V3沿着河岸向西步行" or "2检查障碍"
+# Dirty OCR prefixes at the start of headings, e.g. "V3沿着...", "M4》向...", "《2）...", "（1说..."
 DIRTY_HEADING_PREFIX_RE = re.compile(
-    r"^(?:V\d+|(?:\d{1,2}|[)）>》]))(?=[\u4e00-\u9fa5])"
+    r"^(?:[VM]\d+[》>）)\s]*|[《<（(]\d{1,2}[》>）)]\s*|（\d{1,2}(?=[\u4e00-\u9fa5])|(?:\d{1,2}|[)）>》]))(?=[\u4e00-\u9fa5])"
 )
 
 RANGE_RE = re.compile(r"(\d{3,4})\s*[-–—~～]\s*(\d{3,4})")
@@ -46,12 +47,13 @@ RANGE_RE = re.compile(r"(\d{3,4})\s*[-–—~～]\s*(\d{3,4})")
 def clean_heading(uid: str, heading: str) -> str:
     if not heading:
         return heading
-    h = heading.strip()
+    h = heading.strip().replace("自已", "自己")
     # Clean specific OCR prefix like "V3沿着..." or leading cost digit "2检查..."
     # Skip headings that are known scan fragments with 3-digit entry numbers
     if re.match(r"^\d{3,4}[\u4e00-\u9fa5]", h):
         return h
     h = DIRTY_HEADING_PREFIX_RE.sub("", h).strip()
+    h = re.sub(r"郑([一二三四五六\d]{0,2})颗", r"掷\1颗", h)
     h = h.replace("治炼工", "冶炼工").replace("噢闻", "嗅闻")
     return h
 

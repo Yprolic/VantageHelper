@@ -67,7 +67,7 @@ test('#10 OCR typos cleaned and L2_COST exposes action heading before reveal', (
 
   const e470Help = db.getEntry('story:help:0470:recovered:0125');
   assert.ok(e470Help.text.includes('啃食一部分'));
-  assert.ok(e470Help.text.includes('安全饮用（获得1点生命）'));
+  assert.ok(/安全饮用（获得1点生命值）/.test(e470Help.text));
 
   const e470Dep = db.getEntry('story:depart:0470:02');
   assert.equal(e470Dep.heading, '沿着河岸向西步行');

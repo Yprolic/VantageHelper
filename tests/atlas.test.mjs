@@ -64,11 +64,11 @@ test('postprocessing preserves UID count, splits OCR costs, restores references 
   assert.equal(db._entryIndex.size, 7166);
   const entries = Object.values(raw.books.depart.entries);
   assert.equal(entries.filter((e) => e.mergedNumber).length, 27);
-  assert.equal(entries.filter((e) => e.page).length, 32);
+  assert.ok(entries.every((e) => e.page));
+  assert.ok(entries.filter((e) => e.refs.locations.length).length >= 1245);
   for (const e of entries) {
     if (e.mergedNumber) assert.equal(e.entry * 10 + e.cost, e.mergedNumber);
-    if (e.page)
-      assert(e.refs.locations.length && e.refs.locations.every((id) => db.getLocation(id) && e.text.includes(id)));
+    assert(e.refs.locations.every((id) => db.getLocation(id) && e.text.includes(id)));
     assert(e.entry < 1000);
   }
   const missing = cards.flatMap((c) => c.stories.filter((a) => a.fallbackPage));

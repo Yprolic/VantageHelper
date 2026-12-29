@@ -1,3 +1,4 @@
+import { parseChoiceBlock } from '../src/core/storyFormat.js';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -38,6 +39,39 @@ try {
       await p.locator('html').getAttribute('data-theme'),
       { 暖: 'warm', 亮: 'light', 暗: 'dark' }[theme],
     );
+    step = 'multiline choices';
+    const data = await (await ctx.request.get(url + '/data/app-data.json')).json();
+    const book = data.books.move;
+    const sample = Object.values(book.entries).find((e) =>
+      e.page_source === 'ocr_exact' && e.page > 1 && e.cost != null &&
+      data.cards[e.entry]?.group !== 'location' && book.lookup[e.entry]?.length === 1 && e.text.includes('\n• ') && parseChoiceBlock(e.text),
+    );
+    assert.ok(sample);
+    await loc('.lookup-form input').fill(String(sample.entry));
+    await click('.lookup-form button[type=submit]');
+    await click('.reveal-btn');
+    await wait('.choice-prompt-btn');
+    const choices = parseChoiceBlock(sample.text).choices;
+    assert.equal(await p.locator('.choice-prompt-btn').count(), choices.length);
+    const results = p.locator('.choice-outcome');
+    assert.equal(await results.count(), 0);
+    await click('.choice-prompt-btn');
+    assert.equal(await results.count(), 1);
+    await click('.choice-prompt-btn');
+    assert.equal(await results.count(), 0);
+    await click('.choice-header-bar button');
+    assert.equal(await results.count(), choices.length);
+    await click('.choice-header-bar button');
+    assert.equal(await results.count(), 0);
+    const opening = ctx.waitForEvent('page', { timeout: 9000 });
+    await click('button:has-text("校对原书")');
+    const original = await opening;
+    step = 'exact PDF target';
+    const asset = data.meta.pdfs.find((pdf) => pdf.code === sample.book).pdf;
+    await original.waitForURL(url + '/tts_pack/' + asset + '#page=' + sample.page,
+      { timeout: 9000, waitUntil: 'commit' });
+    await original.close();
+    await p.reload();
     await click('.blank-card button');
     await click('.side-body .primary.full-btn');
     await click('.pod-btn');

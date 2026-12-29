@@ -151,6 +151,60 @@ def extract_refs(text: str, valid_locs: set[int], valid_cards: set[int], valid_s
     }
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate key in OCR snapshot")
+    return result
+
+
+# These OCR rows truncate destinations preserved in the original transcription.
+KEEP_DEPART_TEXT = {
+    "story:depart:0602:01",
+    "story:depart:0611:02",
+    "story:depart:0657:01",
+}
+
+
+def apply_ocr(books, pdfs):
+    path = ROOT / "data/ocr-rebuilt-stories.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)["books"]
+    if set(snapshot) != set(books) or set(books) != set(BOOK_ORDER):
+        raise ValueError("OCR book mismatch")
+    limits = {p["code"]: p["pages"] for p in pdfs if p.get("pdf")}
+    seen = set()
+    for code, book in books.items():
+        rows = snapshot[code]["entries"]
+        if snapshot[code]["code"] != code or rows.keys() != book["entries"].keys():
+            raise ValueError("OCR UID set mismatch")
+        for uid, entry in book["entries"].items():
+            row = rows[uid]
+            number = entry["entry"]
+            # The snapshot uses the corrected numbers from the layout pass.
+            if code == "depart" and number > 999:
+                number //= 10
+            if uid in seen or row["entry"] != number or any(
+                row[k] != entry[k] for k in ("uid", "book", "occurrence")
+            ):
+                raise ValueError("Duplicate or mismatched OCR identity")
+            seen.add(uid)
+            page, source = row["page"], row["page_source"]
+            if code == "card-action":
+                valid = page is None and source == "non_pdf_card"
+            else:
+                valid = (type(page) is int and 1 <= page <= limits[code]
+                         and source in ("ocr_exact", "inferred", "existing"))
+            if not valid or not all(isinstance(row[k], str) for k in ("heading", "text")):
+                raise ValueError("Invalid OCR fields")
+            if type(row["cost"]) is not int and row["cost"] not in (None, "X"):
+                raise ValueError("Invalid OCR cost")
+            if uid in KEEP_DEPART_TEXT:
+                row["text"] = re.sub(r"(?<=[一-鿿])[ \t]+(?=[一-鿿])", "", entry["text"])
+            entry.update({k: row[k] for k in ("page", "page_source", "cost", "heading", "text")})
+    if len(seen) != 7166 or len(books["card-action"]["entries"]) != 1:
+        raise ValueError("Unexpected OCR corpus size")
+
+
 def main():
     with open(META_DIR / "cards.json", encoding="utf-8") as f:
         raw_cards = json.load(f)
@@ -254,16 +308,18 @@ def main():
             if kept_uids:
                 lookup_out[str(key_str)] = kept_uids
 
-        for uid, item in entries_out.items():
-            item["refs"] = extract_refs(item["text"], valid_locs, valid_cards, valid_secrets)
-            stats["total_entries"] += 1
-
         cleaned_books[bcode] = {
             "code": bcode,
             "title": bdata.get("title", bcode),
             "entries": entries_out,
             "lookup": lookup_out,
         }
+
+    apply_ocr(cleaned_books, raw_books)
+    for book in cleaned_books.values():
+        for item in book["entries"].values():
+            item["refs"] = extract_refs(item["text"], valid_locs, valid_cards, valid_secrets)
+            stats["total_entries"] += 1
 
     raw_all_uids = {uid for b in raw_stories.values() for uid in b.get("entries", {})}
     all_valid_uids = {uid for b in cleaned_books.values() for uid in b["entries"]}

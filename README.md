@@ -31,7 +31,22 @@ bun run build:bundle:lite
 bun run smoke
 ~~~
 
-smoke 使用已安装的 Chrome、独立临时浏览器配置和随机本地端口验证当前 dist。已有数据可直接使用。重建需要 Python 3.9+ 和完整资源包，可用 TTS_PACK_DIR 指定根目录。数据入口依次执行元数据转换、清洗和地图布局，在所有步骤通过后更新 public/data/app-data.json。保留原始 UID 以兼容存档。
+smoke 使用已安装的 Chrome、独立临时浏览器配置和随机本地端口验证当前 dist。已有数据可直接使用。重建需要 Python 3.9+ 和完整资源包，可用 TTS_PACK_DIR 指定根目录。数据入口依次执行元数据转换、按 UID 校验并合入 OCR 快照、引用提取、勘误和地图布局，在所有步骤通过后更新 public/data/app-data.json。保留原始 UID 以兼容存档。
+
+### 可选的 OCR 快照更新
+
+日常运行 `bun run data` 直接读取 `data/ocr-rebuilt-stories.json`。八本书共 7,165 条记录，另有一条非 PDF 记录。页码从 1 开始，`ocr_exact` 来自识别对齐，`existing` 沿用已校对页码，`inferred` 仅作邻页定位。原书可能同时展示其他条目。
+
+重新识别需要 macOS、Swift、Poppler 的 pdfimages 和仓内完整 tts_pack。投票脚本通过 Git 读取固定的 Stage 1 基线（228d1d0），浅克隆需先补齐该提交。以下命令在仓库根目录执行，识别图片和中间文件只写入已忽略的 tmp/ocr。
+
+~~~sh
+python3 -m venv tmp/ocr-env
+tmp/ocr-env/bin/python -m pip install rapidocr-onnxruntime==1.4.4 onnxruntime==1.32.0 numpy==2.4.6 opencv-python==4.14.0.94
+tmp/ocr-env/bin/python scripts/ocr/run_full_ocr.py
+tmp/ocr-env/bin/python scripts/ocr/build_rebuilt_stories.py
+~~~
+
+不同系统版本的 Vision 输出和运行耗时可能变化。核对汇总指标后，将 tmp/ocr/ocr-rebuilt-stories.json 复制到 data/，再执行 `bun run data` 和 `bun run test`。
 
 Tauri v2 通过 beforeBuildCommand 先运行 Vite，再复制资源。默认包含高清图，设置环境变量 BUNDLE_MODE=lite 可仅附带缩略图和配套媒体。两种模式都会重新生成 dist。原生构建还需要 Rust 及相应平台的开发工具。
 
