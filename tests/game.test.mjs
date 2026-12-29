@@ -156,3 +156,90 @@ test('quick markers update the graph and can be removed', async (t) => {
   game.removeQuickMarker(id, '测试');
   assert.ok(!game.nodeById.get(id).tags.includes('测试'));
 });
+
+test('clicking an explored map node opens LocationCardViewer directly; direct move buttons work in active session and are guarded when archived', async (t) => {
+  const { game } = await setup(t);
+  land(game);
+  const start = game.currentLocId;
+  game.cardExpandedId = null;
+  assert.equal(game.cardMode, 'small');
+
+  // Task 3: picking explored node directly opens LocationCardViewer
+  const startNode = game.nodeById.get(start);
+  game.handleCanvasNodePick(startNode);
+  assert.equal(game.cardExpandedId, start);
+  assert.equal(game.cardMode, 'large');
+
+  // Task 4 (active session): choose direct exit -> reselect -> cancel -> confirm all work cleanly
+  const exit = Object.values(game.currentSafeLocation.exits).find((e) => e.availability === 'direct_adjacent');
+  assert.ok(exit);
+  game.chooseExitDirection(exit.dir);
+  assert.equal(game.departureState.pending?.destination, exit.destination);
+
+  // Reselect direction -> returns to 4-way departure panel
+  game.openDeparturePanel();
+  assert.equal(game.departureState.panel, true);
+  assert.equal(game.departureState.pending, null);
+
+  // Choose again then Cancel -> returns to IDLE cleanly
+  game.chooseExitDirection(exit.dir);
+  assert.equal(game.departureState.pending?.destination, exit.destination);
+  game.resetReader();
+  assert.equal(game.departureState.panel, false);
+  assert.equal(game.departureState.pending, null);
+  assert.equal(game.currentLocId, start);
+
+  // Choose again then Confirm -> moves player cleanly
+  game.chooseExitDirection(exit.dir);
+  const ev = game.confirmDirectDeparture();
+  assert.ok(ev);
+  assert.equal(game.currentLocId, exit.destination);
+  assert.equal(game.departureState.pending, null);
+
+  // Task 4 (archived session): archiving clears pending moves and blocks new move/departure writes with clear toast
+  const nextExit = Object.values(game.currentSafeLocation.exits).find((e) => e.availability === 'direct_adjacent');
+  assert.ok(nextExit);
+  game.chooseExitDirection(nextExit.dir);
+  assert.ok(game.departureState.pending);
+  const archivedLoc = game.currentLocId;
+
+  game.finishCurrentSession({ endingType: 'mission_victory' });
+  assert.equal(game.isArchived, true);
+  assert.equal(game.departureState.pending, null);
+  assert.equal(game.departureState.panel, false);
+
+  // Attempting departure panel, exit direction, fog node click, manual move, or confirm must NOT freeze or mutate
+  game.openDeparturePanel();
+  assert.equal(game.departureState.panel, false);
+  assert.match(game.toastMessage, /已归档/);
+
+  game.toastMessage = '';
+  game.chooseExitDirection(nextExit.dir);
+  assert.equal(game.departureState.pending, null);
+  assert.match(game.toastMessage, /已归档/);
+
+  game.toastMessage = '';
+  const fogNode = game.graph.nodes.find((n) => n.id === nextExit.destination && n.status === 'adjacent_fog');
+  if (fogNode) {
+    game.handleCanvasNodePick(fogNode);
+    assert.equal(game.departureState.pending, null);
+    assert.match(game.toastMessage, /已归档/);
+  }
+
+  game.toastMessage = '';
+  assert.equal(game.moveToLocation(start, { reason: 'manual_set' }), null);
+  assert.equal(game.currentLocId, archivedLoc);
+  assert.match(game.toastMessage, /已归档/);
+
+  game.toastMessage = '';
+  assert.equal(game.confirmDirectDeparture(), null);
+  assert.equal(game.currentLocId, archivedLoc);
+  assert.match(game.toastMessage, /已归档/);
+
+  // Task 2: verify zero "大区" labels remain in Vue templates
+  const files = ['../src/App.vue', '../src/components/StoryReader.vue', '../src/components/AtlasCanvas.vue'];
+  for (const rel of files) {
+    const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.ok(!src.includes('大区'), `unexpected 大区 remained in ${rel}`);
+  }
+});

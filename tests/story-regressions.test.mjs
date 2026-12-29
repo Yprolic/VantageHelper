@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseChoiceBlock, tokenizeHeading, tokenizeStoryText } from '../src/core/storyFormat.js';
+import { DataStore } from '../src/core/dataStore.js';
 import { DisclosureController } from '../src/core/disclosure.js';
 
 test('choice lists accept alternative introductions, markers and nested punctuation', () => {
@@ -268,4 +269,64 @@ test('eight books preserve OCR page provenance and clean multiline text', () => 
   assert.ok(bullets >= 427);
   const block = parseChoiceBlock('选择一项：\n• 甲：示例一\n• 乙：示例二');
   assert.deepEqual(block.choices.map((c) => c.outcome), ['示例一', '示例二']);
+});
+
+test('full-corpus phantom sweep: look:148 single entry, parent restored, zero leading-punct fragments, 12 verified dual-branch moves', () => {
+  const data = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
+  const db = new DataStore(data);
+  const reader = new DisclosureController(db);
+
+  // look:148 resolves uniquely to story:look:0148:02 and enters L2_COST directly (no fake branch)
+  assert.deepEqual(data.books.look.lookup['148'], ['story:look:0148:02']);
+  const e148 = data.books.look.entries['story:look:0148:02'];
+  assert.ok(e148.heading);
+  assert.equal(e148.cost, 2);
+  assert.ok(!/每个地点编号后标|有地区/.test(e148.text));
+  assert.equal(data.books.look.entries['story:look:0148:01'].misplaced, true);
+  const st148 = reader.open({ book: 'look', entry: 148, source: 'free_lookup' });
+  assert.equal(st148.stage, 'L2_COST');
+  assert.equal(st148.selectedUid, 'story:look:0148:02');
+
+  // Parent entry of look:0148:01 (look:145) has restored ref to card 1483
+  const e145 = data.books.look.entries['story:look:0145:01'];
+  assert.ok(e145.refs.gain_cards.includes(1483));
+
+  // Verified genuine dual-branch location entries stay intact at L1_BRANCH
+  for (const id of [12, 51, 58, 641, 643, 644, 647, 649, 656, 660, 744, 785]) {
+    assert.equal(data.books.move.lookup[String(id)].length, 2);
+    const st = reader.open({ book: 'move', entry: id, source: 'free_lookup' });
+    assert.equal(st.stage, 'L1_BRANCH');
+    assert.equal(st.candidates.length, 2);
+  }
+
+  // Build reverse index of card.stories event_uids
+  const referencedUids = new Set();
+  for (const card of Object.values(data.cards)) {
+    for (const s of card.stories || []) {
+      if (s.event_uid) referencedUids.add(s.event_uid);
+    }
+  }
+
+  // Zero leading-punctuation fragments or Look page-header leaks in any live lookup entry across all 8 books
+  const multiKeys = [];
+  for (const [code, book] of Object.entries(data.books)) {
+    if (code === 'card-action') continue;
+    for (const [k, uids] of Object.entries(book.lookup)) {
+      if (code !== 'depart' && uids.length >= 2) {
+        multiKeys.push(`${code}:${k}`);
+        for (const u of uids) {
+          assert.ok(referencedUids.has(u), `unreferenced multi-entry phantom ${u} on ${code}:${k}`);
+        }
+      }
+      for (const u of uids) {
+        assert.equal(String(book.entries[u].entry), k);
+        assert.ok(data.lookup[k].includes(u));
+        const text = (book.entries[u]?.text || '').trim();
+        assert.ok(!/（物品$|并获得$|和任务$|和命运$/.test(text), 'truncated parent ' + u);
+        assert.ok(!/^[、，。；：]/.test(text), `leading punctuation fragment remained on ${u}`);
+        assert.ok(!/每个地点编号后标|有地区/.test(text), `Look running-header leak remained on ${u}`);
+      }
+    }
+  }
+  assert.equal(multiKeys.length, 12);
 });

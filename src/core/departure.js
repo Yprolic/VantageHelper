@@ -36,6 +36,8 @@ export class Departure {
 
   preview(direction) {
     this.clear();
+    const session = this.store.getActiveSession();
+    if (session?.status !== 'active' || session?.ending) return null;
     const player = this.store.getActivePlayer();
     const from = player?.currentLocation;
     const exit = this.db.getLocationSafeSummary(from)?.exits[direction];
@@ -44,7 +46,7 @@ export class Departure {
       from,
       direction,
       playerId: player.id,
-      sessionId: this.store.getActiveSession().id,
+      sessionId: session.id,
       destination: exit.destination,
       cost: 1,
     });
@@ -59,6 +61,7 @@ export class Departure {
     const session = this.store.getActiveSession();
     if (
       session?.status !== 'active' ||
+      session.ending ||
       session.id !== pending.sessionId ||
       player?.id !== pending.playerId ||
       player.currentLocation !== pending.from

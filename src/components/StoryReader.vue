@@ -223,11 +223,18 @@ function toggleChoice(idx) {
     </form>
     <p class="muted-note">选择故事书并输入编号，费用与正文按规则分阶段揭示。</p>
 
+    <p v-if="store.isArchived" class="archived-notice">
+      当前为已归档对局（只读复盘模式），如需继续探索请在「对局」中切换或新建进行中对局。
+    </p>
     <section v-if="store.currentLocId != null" class="card-box">
       <div class="row" style="justify-content: space-between; margin-bottom: 8px">
         <strong>当前位置 · {{ formatLocNumber(store.currentLocId) }}</strong>
-        <span v-if="store.currentSafeLocation?.region" class="region-tag">
-          大区 {{ store.currentSafeLocation.region }}
+        <span
+          v-if="store.currentSafeLocation?.region"
+          class="region-tag"
+          :title="`区域 ${store.currentSafeLocation.region}`"
+        >
+          {{ store.currentSafeLocation.region }}
         </span>
       </div>
       <div class="row">
@@ -303,7 +310,7 @@ function toggleChoice(idx) {
   <div v-else-if="s.stage === 'L1_BRANCH'" class="reader-section">
     <div class="entry-head">
       <h3 class="panel-title" style="margin: 0">确认条目 · {{ displayEntryNumber }}</h3>
-      <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
+      <span v-if="lookRegion" class="region-tag" :title="`区域 ${lookRegion}`">{{ lookRegion }}</span>
     </div>
     <p class="muted-note">{{ s.ruleWarning || '请对照牌面，选择要执行的行动：' }}</p>
 
@@ -344,7 +351,7 @@ function toggleChoice(idx) {
     <div v-if="s.stage === 'L2_COST'" :key="'L2:' + s.selectedUid" class="reader-section sealed-stage">
       <div class="entry-head">
         <strong class="entry-num">{{ displayEntryNumber }}</strong>
-        <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
+        <span v-if="lookRegion" class="region-tag" :title="`区域 ${lookRegion}`">{{ lookRegion }}</span>
         <span class="skill-pill" :style="{ '--sk-color': bookMeta.color }">{{ actionLabel }}</span>
         <span v-if="selectedMeta?.directionLabel" class="dir-tag">{{ selectedMeta.directionLabel }}</span>
       </div>
@@ -380,7 +387,7 @@ function toggleChoice(idx) {
     <div v-else-if="s.stage === 'L3_RESULT' && revealedEntry" :key="'L3:' + revealedEntry.uid" class="reader-section revealed-stage">
       <div class="entry-head">
         <strong class="entry-num">{{ displayEntryNumber }}</strong>
-        <span v-if="lookRegion" class="region-tag">大区 {{ lookRegion }}</span>
+        <span v-if="lookRegion" class="region-tag" :title="`区域 ${lookRegion}`">{{ lookRegion }}</span>
         <span v-if="selectedMeta?.cost != null" class="cost-mini" :title="selectedMeta.costHint">
           费 {{ selectedMeta.cost }}
         </span>
@@ -519,6 +526,19 @@ function toggleChoice(idx) {
   border-radius: 999px;
   background: var(--shade);
   border: 1px solid var(--border);
+}
+.region-tag {
+  min-width: 24px;
+  text-align: center;
+}
+.archived-notice {
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--shade);
+  border: 1px dashed var(--border);
 }
 .pods-mini {
   display: grid;
@@ -755,6 +775,7 @@ function toggleChoice(idx) {
 
 /* Book-open / fold-peel reveal transition (L2 -> L3) */
 .book-reveal-leave-active {
+  pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 .book-reveal-leave-to {

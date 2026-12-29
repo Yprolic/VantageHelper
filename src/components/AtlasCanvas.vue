@@ -1,9 +1,8 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { explored, wrap } from '@/core/atlasGraph.js';
-import { QUICK_MARKERS, markerBadgeText } from '@/core/quickMarkers.js';
-import { formatLocNumber } from '@/core/dataStore.js';
+import { markerBadgeText } from '@/core/quickMarkers.js';
 
 const store = useGameStore();
 
@@ -25,23 +24,6 @@ let groups = [];
 let baseCanvas = null;
 let baseTheme = null;
 const tiles = new Map();
-
-// Quick marker popup state (#9)
-const markerPreset = ref('building');
-const markerDetail = ref('');
-const customNoteInput = ref('');
-
-const selectedNode = computed(() => {
-  if (store.selectedNodeId == null) return null;
-  return store.nodeById.get(store.selectedNodeId) || null;
-});
-
-watch(selectedNode, (n) => {
-  if (n) {
-    customNoteInput.value = n.note || '';
-    markerDetail.value = '';
-  }
-});
 
 const tau = 2 * Math.PI;
 const sin = Math.sin;
@@ -651,26 +633,6 @@ function onWheel(e) {
   setScale(zoom.value * Math.exp(-e.deltaY * 0.0018), e.clientX - rect.left, e.clientY - rect.top);
 }
 
-// #9 Quick marker actions
-function applyQuickMarker() {
-  if (!selectedNode.value) return;
-  const preset = QUICK_MARKERS.find((m) => m.id === markerPreset.value);
-  const tag = markerDetail.value.trim()
-    ? `${preset.tag}:${markerDetail.value.trim()}`
-    : preset.tag;
-  store.addQuickMarker(selectedNode.value.id, tag);
-  markerDetail.value = '';
-}
-
-function saveCustomNote() {
-  if (!selectedNode.value) return;
-  store.setNodeAnnotation(selectedNode.value.id, {
-    tags: selectedNode.value.tags || [],
-    note: customNoteInput.value,
-  });
-  store.toast('便签已保存');
-}
-
 let resizeObserver = null;
 onMounted(() => {
   resizeObserver = new ResizeObserver(resize);
@@ -757,76 +719,6 @@ watch(
       </span>
       <span v-else>暂无可达路径</span>
       <button type="button" class="ghost tiny-btn" @click="store.routeTargetId = null">×</button>
-    </div>
-
-    <!-- Selected Node Popup with Quick Markers (#9) -->
-    <div v-if="selectedNode" class="node-popup">
-      <div class="popup-head">
-        <strong>地点 {{ formatLocNumber(selectedNode.id) }}</strong>
-        <span v-if="selectedNode.region" class="region-pill">大区 {{ selectedNode.region }}</span>
-        <button type="button" class="ghost tiny-btn" style="margin-left: auto" @click="store.selectedNodeId = null">
-          ×
-        </button>
-      </div>
-
-      <div class="row" style="margin-bottom: 8px">
-        <button type="button" class="tiny-btn" @click="store.cardExpandedId = selectedNode.id">查看原图</button>
-        <button
-          v-if="store.currentLocId != null && selectedNode.id !== store.currentLocId"
-          type="button"
-          class="tiny-btn"
-          @click="store.routeTargetId = selectedNode.id"
-        >
-          规划路线
-        </button>
-        <button
-          v-if="selectedNode.id !== store.currentLocId"
-          type="button"
-          class="tiny-btn primary"
-          @click="store.moveToLocation(selectedNode.id, { reason: 'manual_set' })"
-        >
-          移至此地
-        </button>
-      </div>
-
-      <!-- Existing tags -->
-      <div v-if="selectedNode.tags?.length" class="tag-chips">
-        <span v-for="t in selectedNode.tags" :key="t" class="marker-chip">
-          {{ t }}
-          <button type="button" class="chip-x" @click="store.removeQuickMarker(selectedNode.id, t)">×</button>
-        </span>
-      </div>
-
-      <!-- #9 Quick marker form -->
-      <div class="quick-marker-box">
-        <div class="preset-pills">
-          <button
-            v-for="m in QUICK_MARKERS"
-            :key="m.id"
-            type="button"
-            class="preset-btn"
-            :class="{ on: markerPreset === m.id }"
-            @click="markerPreset = m.id"
-          >
-            {{ m.icon }} {{ m.tag }}
-          </button>
-        </div>
-        <form class="row" style="margin-top: 6px" @submit.prevent="applyQuickMarker">
-          <input
-            v-model="markerDetail"
-            style="flex: 1"
-            class="compact-input"
-            :placeholder="QUICK_MARKERS.find((m) => m.id === markerPreset)?.placeholder"
-          />
-          <button type="submit" class="tiny-btn primary">打标</button>
-        </form>
-      </div>
-
-      <!-- Custom Note -->
-      <form class="row" style="margin-top: 6px" @submit.prevent="saveCustomNote">
-        <input v-model="customNoteInput" style="flex: 1" class="compact-input" placeholder="补充便签…" />
-        <button type="submit" class="tiny-btn">存便签</button>
-      </form>
     </div>
   </div>
 </template>
@@ -931,97 +823,8 @@ watch(
   font-weight: 600;
 }
 
-.node-popup {
-  position: absolute;
-  right: 14px;
-  top: 64px;
-  z-index: 25;
-  width: 286px;
-  padding: 12px;
-  border-radius: 13px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
-}
-
-.popup-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.region-pill {
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--shade);
-}
-
-.tag-chips {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.marker-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  background: rgba(245, 158, 11, 0.16);
-  color: #92400e;
-  border: 1px solid rgba(245, 158, 11, 0.4);
-}
-
-:root[data-theme='dark'] .marker-chip {
-  color: #fde68a;
-}
-
-.chip-x {
-  border: none;
-  background: transparent;
-  padding: 0 2px;
-  font-size: 13px;
-  box-shadow: none;
-}
-
-.quick-marker-box {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.preset-pills {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-}
-
-.preset-btn {
-  padding: 4px 4px;
-  font-size: 11.5px;
-  border-radius: 7px;
-  background: var(--page);
-}
-
-.preset-btn.on {
-  border-color: var(--ink);
-  background: var(--shade);
-  font-weight: 700;
-}
-
 .tiny-btn {
   padding: 4px 8px;
   font-size: 12px;
-}
-
-.compact-input {
-  padding: 5px 8px;
-  font-size: 12.5px;
 }
 </style>

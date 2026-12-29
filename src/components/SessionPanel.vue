@@ -69,7 +69,6 @@ function saveMission() {
   if (!missionInput.value.trim()) return;
   store.setMission(missionInput.value.trim());
   missionInput.value = '';
-  store.toast('已更新本局使命');
 }
 
 function addDestinyCard() {

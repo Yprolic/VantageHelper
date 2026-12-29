@@ -88,18 +88,50 @@ try {
     await click('.card-tools button');
     assert.equal(await filter(), 'none');
     await click('.card-tools .primary');
-    let start = await loc('.loc-btn').textContent();
+    const saved = () => p.evaluate(() => localStorage.getItem('wanjing_helper_state_v1'));
+    const beforeMove = await saved();
+    assert.ok(beforeMove);
+    const start = await loc('.loc-btn').textContent();
+    // Check the single action and its region without revealing the result.
+    step = 'single action and region';
+    await click('.book-selector .selector-trigger');
+    await click('.book-selector .menu-item:has-text("查看")');
+    await loc('.lookup-form input').fill('148');
+    await click('.lookup-form button[type=submit]');
+    await wait('.l2-action-title');
+    assert.equal(await p.locator('.branch-btn').count(), 0);
+    assert.equal((await loc('.region-tag').textContent()).trim(), data.cards[148].region);
+    assert.match((await loc('.region-tag').textContent()).trim(), /^[A-Z]$/);
+    assert.equal(await p.locator('.prose-body').count(), 0);
+    await click('button:has-text("误点撤销")');
+    await wait('.lookup-form');
+
+    // Task 4 (active): test Reselect, Cancel, and Confirm direct move with real clicks
+    step = 'direct move reselect/cancel/confirm';
     await click('.exit-btn:not(.star):enabled');
-    await click('.reader-section .primary.full-btn');
+    await wait('button:has-text("重选方向")');
+    await click('button:has-text("重选方向")');
+    await wait('.dir-list');
+    assert.ok((await saved()) === beforeMove);
+    await click('.dir-list button:enabled:has-text("前往")');
+    await wait('button:has-text("取消移动")');
+    await click('button:has-text("取消移动")');
+    await wait('.lookup-form');
+    assert.ok((await saved()) === beforeMove);
+    await click('.exit-btn:not(.star):enabled');
+    await click('button:has-text("确认前往")');
     await click('.card-tools .primary');
     assert.ok(start !== (await loc('.loc-btn').textContent()));
-    // Let the camera finish centering the new node.
+
+    // Task 3: clicking explored node opens LocationCardViewer directly with zero .node-popup
     await p.waitForTimeout(600);
+    step = 'canvas click opens card viewer';
     await click('canvas.interactive');
-    await click('.preset-btn');
-    await click('.quick-marker-box button[type=submit]');
-    await wait('.marker-chip');
-    await click('.popup-head button');
+    await wait('.location-card-box.mode-large');
+    await p.waitForFunction(() => document.querySelector('.mode-large img')?.naturalWidth > 0);
+    assert.equal(await p.locator('.node-popup').count(), 0);
+    await click('.card-tools .primary');
+
     await click('.skill-btn:enabled');
     if (await loc('.branch-btn').count()) await click('.branch-btn');
     if (await loc('.reveal-btn').count()) await click('.reveal-btn');
@@ -111,6 +143,9 @@ try {
     await pdf.waitForURL(/\.pdf#page=\d+/i, { timeout: 9000, waitUntil: 'commit' });
     assert.equal((await ctx.request.head(pdf.url())).headers()['content-type'], 'application/pdf');
     await pdf.close();
+    // Leave the revealed page via the dock, then archive with a pending move.
+    await click('.exit-btn:not(.star):enabled');
+    await wait('button:has-text("取消移动")');
     await click('.side-nav button:first-child');
     await loc('.log-panel input').fill('自动检查');
     await click('.log-panel button[type=submit]');
@@ -119,9 +154,31 @@ try {
     await loc('.ending-form textarea').fill('验证完成');
     await click('.ending-form button');
     await wait('.archived-box:has-text("验证完成")');
+    const archived = await saved();
+    await click('.side-nav button:nth-child(2)');
+    await wait('.archived-notice');
+    await click('button:has-text("四向离开")');
+    await wait('.toast-banner:has-text("当前对局已归档")');
+    assert.equal(await p.locator('.dir-list').count(), 0);
+    assert.ok((await saved()) === archived);
     await p.reload();
     await click('.side-nav button:last-child');
     await wait('.archived-box:has-text("验证完成")');
+
+    // Task 4 (archived): verify direct exit & departure panel are cleanly blocked with toast, never freezing
+    step = 'archived direct move guard';
+    await click('.side-nav button:nth-child(2)');
+    await wait('.archived-notice');
+    await click('.exit-btn:not(.star):enabled');
+    await wait('.toast-banner:has-text("当前对局已归档")');
+    assert.equal(await p.locator('button:has-text("确认前往")').count(), 0);
+    await click('.skill-btn:enabled');
+    if (await loc('.branch-btn').count()) await click('.branch-btn');
+    if (await loc('.reveal-btn').count()) await click('.reveal-btn');
+    await wait('.prose-body');
+    await click('button:has-text("继续查书")');
+    await wait('.archived-notice');
+    assert.ok((await saved()) === archived);
     assert.equal(errors.length, 0);
     console.log(theme, 'ok');
     await ctx.close();

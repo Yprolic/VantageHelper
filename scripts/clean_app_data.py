@@ -306,9 +306,24 @@ ENTRY_PATCHES = {
     },
 }
 
+# Load full-corpus Vision-verified curated patches (phantom splits, duplicate consolidations,
+# mis-keyed rekeys, and truncated parent restorations across all 8 storybooks).
+CURATED_PATCHES_PATH = ROOT / "data" / "curated_story_patches.json"
+curated = json.loads(CURATED_PATCHES_PATH.read_text(encoding="utf-8"))
+MISPLACED_UIDS.update(curated["misplaced_uids"])
+for drop, keep in curated["duplicate_consolidations"]:
+    if (drop, keep) not in DUPLICATE_CONSOLIDATIONS:
+        DUPLICATE_CONSOLIDATIONS.append((drop, keep))
+REKEY_ENTRIES = curated["rekey_entries"]
+for uid, patch in curated["entry_patches"].items():
+    ENTRY_PATCHES.setdefault(uid, patch)
+
 TEXT_REPLACEMENTS = [
     (re.compile(r"(\d+)点化(?![学能])"), r"\1点强化"),
     (re.compile(r"郑([一二三四五六\d]{0,2})颗"), r"掷\1颗"),
+    (re.compile(r"技能般"), "技能骰"),
+    (re.compile(r"户体"), "尸体"),
+    (re.compile(r"如果支你付"), "如果你支付"),
     (re.compile(r"屁护所"), "庇护所"),
     (re.compile(r"啃食\s+部分"), "啃食一部分"),
     (re.compile(r"安全饮用\s+得1点生命\)"), "安全饮用（获得1点生命）"),
@@ -320,6 +335,9 @@ TEXT_REPLACEMENTS = [
     # #6 Fix all 41 corpus-verified OCR misreads of $ coin symbol as S (e.g. 获得SX, 支付S1, 获得S4)
     (re.compile(r"(?<![A-Za-z])S(\d{1,3}|X)(?![A-Za-z])"), r"$\1"),
     (re.compile(r"支付(\d{1,3}|X)\$"), r"支付$\1"),
+    # Strip Look book running page-header OCR leaks ("每个地点编号后标有地区[A]-[P]。")
+    (re.compile(r"\s*每个地点编号后标(?:有?地区)?\s*$"), ""),
+    (re.compile(r"\s*(?:有地区)?\s*[<≤:：]*\s*[（(\[〔【]A[J\])）\]］】][-–—][（(\[〔【]P[J\])）\]］】][。.]?G?\s*$"), ""),
 ]
 
 # Dirty OCR prefixes at the start of headings, e.g. "V3沿着...", "M4》向...", "《2）...", "（1说..."
@@ -377,12 +395,6 @@ def main():
     data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
     all_card_ids = {int(k) for k in data.get("cards", {}).keys() if k.isdigit()}
     valid_locs = {int(k) for k, v in data.get("cards", {}).items() if k.isdigit() and v.get("group") == "location"}
-    valid_secrets = {
-        int(e["entry"])
-        for e in data.get("books", {}).get("secrets", {}).get("entries", {}).values()
-        if e.get("entry") is not None
-    }
-
     # Build quick uid -> (book_code, entry_dict) map
     uid_index = {}
     for book_code, book in data.get("books", {}).items():
@@ -409,26 +421,51 @@ def main():
     # 2. Consolidate verified duplicate pairs (copy clean ocr_exact data to card-referenced UID)
     consolidated_dups = 0
     drop_dup_uids = set()
+    patched_text_uids = set()
     for drop_uid, keep_uid in DUPLICATE_CONSOLIDATIONS:
         if drop_uid in uid_index and keep_uid in uid_index:
             _, drop_e = uid_index[drop_uid]
             _, keep_e = uid_index[keep_uid]
-            for field in ("page", "page_source", "cost", "heading", "text"):
+            for field in ("page", "page_source", "cost", "heading"):
                 if drop_e.get(field) is not None:
                     keep_e[field] = drop_e[field]
+            # Never overwrite a longer/more complete keep_e text with a truncated drop_e text
+            drop_t = (drop_e.get("text") or "").strip()
+            keep_t = (keep_e.get("text") or "").strip()
+            if drop_t and len(drop_t) >= len(keep_t):
+                keep_e["text"] = drop_e["text"]
+                patched_text_uids.add(keep_uid)
             drop_e["duplicate"] = True
             drop_dup_uids.add(drop_uid)
             consolidated_dups += 1
 
+    # Keep the original UID for saves and move only the lookup keys.
+    rekeyed = 0
+    for uid, spec in REKEY_ENTRIES.items():
+        book_code, entry = uid_index[uid]
+        old_key, new_key = str(entry["entry"]), str(spec["entry"])
+        entry.update(spec)
+        if old_key == new_key:
+            continue
+        for lookup in (data["books"][book_code]["lookup"], data["lookup"]):
+            if uid in lookup.get(old_key, []):
+                lookup[old_key].remove(uid)
+                if not lookup[old_key]:
+                    del lookup[old_key]
+            if uid not in lookup.setdefault(new_key, []):
+                lookup[new_key].append(uid)
+        rekeyed += 1
+
+    valid_secrets = {int(key) for key in data["books"]["secrets"]["lookup"]}
+
     # 3. Apply case-by-case Vision-verified entry patches (#10, #15)
     patched_entries = 0
-    patched_text_uids = set()
     for uid, patch in ENTRY_PATCHES.items():
         if uid not in uid_index:
             continue
         _, entry = uid_index[uid]
         for k, v in patch.items():
-            if k == "text" and entry.get("text") != v:
+            if k == "text":
                 patched_text_uids.add(uid)
             entry[k] = v
         patched_entries += 1
@@ -489,7 +526,7 @@ def main():
     print(
         f"Cleaned app-data.json: fixed_texts={fixed_texts}, fixed_headings={fixed_headings}, "
         f"patched_entries={patched_entries}, consolidated_dups={consolidated_dups}, "
-        f"expanded_refs={expanded_refs}, removed_from_lookup={removed_from_lookup}"
+        f"rekeyed={rekeyed}, expanded_refs={expanded_refs}, removed_from_lookup={removed_from_lookup}"
     )
 
 

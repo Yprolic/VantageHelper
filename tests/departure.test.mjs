@@ -147,3 +147,11 @@ test('all printed star directions have a matching sealed departure before the re
   }
   assert.equal(count, 1236);
 });
+
+test('archived sessions cannot preview or confirm a direct departure', () => {
+  const { store, departure } = make();
+  store.finishSession({ endingType: 'mission_victory' });
+  assert.equal(departure.preview('east'), null);
+  assert.equal(departure.pending, null);
+  assert.equal(departure.confirm(), null);
+});

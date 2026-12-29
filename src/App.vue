@@ -89,7 +89,7 @@ onMounted(() => {
           <input
             ref="searchInput"
             v-model="searchQuery"
-            placeholder="搜索编号 / 大区 / 标记"
+            placeholder="搜索编号 / 区域 / 标记"
             @focus="searchOpen = true"
             @blur="setTimeout(() => (searchOpen = false), 180)"
           />
@@ -102,7 +102,7 @@ onMounted(() => {
               @mousedown.prevent="pickSearchResult(n)"
             >
               <strong>{{ formatLocNumber(n.id) }}</strong>
-              <span v-if="n.region">大区 {{ n.region }}</span>
+              <span v-if="n.region" class="finder-region" :title="`区域 ${n.region}`">{{ n.region }}</span>
               <span v-if="n.tags?.length" class="finder-tag">{{ n.tags[0] }}</span>
             </button>
             <div v-if="searchResults.length === 0" class="finder-empty">无匹配已探索节点</div>
@@ -248,6 +248,17 @@ onMounted(() => {
   margin-left: auto;
   font-size: 11.5px;
   color: var(--muted);
+}
+
+.finder-region {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--shade);
+  border: 1px solid var(--border);
+  min-width: 22px;
+  text-align: center;
 }
 
 .finder-empty {

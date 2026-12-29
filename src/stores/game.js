@@ -103,6 +103,17 @@ export const useGameStore = defineStore('game', () => {
     return sessionStore.getActivePlayer();
   });
 
+  const isArchived = computed(() => {
+    const s = activeSession.value;
+    return Boolean(s && (s.status !== 'active' || s.ending));
+  });
+
+  function ensureActiveSession() {
+    if (!isArchived.value) return true;
+    toast('当前对局已归档，请切换或新建进行中对局');
+    return false;
+  }
+
   const currentLocId = computed(() => activePlayer.value?.currentLocation ?? null);
 
   const sessions = computed(() => {
@@ -237,6 +248,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function applyOpeningMission(missionId) {
+    if (!ensureActiveSession()) return;
     if (!missionId) return;
     sessionStore.setMission(String(missionId));
     toast(`已登记初始使命 #${missionId}`);
@@ -244,6 +256,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function confirmOpeningLanding() {
+    if (!ensureActiveSession()) return;
     const ev = opening.land(sessionStore, db.value);
     if (!ev) return;
     mode.value = 'session';
@@ -266,6 +279,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function moveToLocation(id, opts = {}) {
+    if (!ensureActiveSession()) return null;
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId < 8 || !db.value?.getLocation(numId)) {
       toast('请核对已抵达的地点编号');
@@ -277,6 +291,10 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function openDeparturePanel() {
+    if (!ensureActiveSession()) {
+      resetReader();
+      return;
+    }
     resetReader();
     if (departure.value) departure.value.panel = true;
     activeTab.value = 'book';
@@ -284,6 +302,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function chooseExitDirection(direction) {
+    if (!ensureActiveSession()) return;
     const exit = currentSafeLocation.value?.exits?.[direction];
     if (!exit) return;
     if (exit.availability === 'storybook') {
@@ -307,8 +326,19 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function confirmDirectDeparture() {
+    if (!ensureActiveSession()) {
+      departure.value?.clear();
+      bump();
+      return null;
+    }
     const ev = departure.value?.confirm();
-    if (ev) finishMove(ev);
+    if (ev) {
+      finishMove(ev);
+      return ev;
+    }
+    bump();
+    toast('当前移动预览已失效，请重新选择方向');
+    return null;
   }
 
   function handleCanvasNodePick(node) {
@@ -317,6 +347,7 @@ export const useGameStore = defineStore('game', () => {
       return;
     }
     if (!explored(node)) {
+      if (!ensureActiveSession()) return;
       const dir = departure.value?.directionFor(node);
       if (dir) {
         chooseExitDirection(dir);
@@ -326,6 +357,7 @@ export const useGameStore = defineStore('game', () => {
       return;
     }
     selectedNodeId.value = node.id;
+    cardExpandedId.value = node.id;
   }
 
   function openStoryEntry(args) {
@@ -431,7 +463,7 @@ export const useGameStore = defineStore('game', () => {
   function commitRevealedStory() {
     const st = reader.value.getState();
     const e = st.revealedEntry;
-    if (!e || st.committedEventId) {
+    if (!e || st.committedEventId || isArchived.value) {
       bump();
       return;
     }
@@ -484,6 +516,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function undoLastEvent(eventId = null) {
+    if (!ensureActiveSession()) return;
     const undone = sessionStore.undoEvent(eventId);
     if (!undone) {
       toast('没有可撤销的操作');
@@ -521,6 +554,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function switchPlayer(id) {
+    if (!ensureActiveSession()) return;
     sessionStore.setActivePlayer(id);
     cardExpandedId.value = null;
     resetReader();
@@ -530,42 +564,51 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function setCharacter(charId) {
+    if (!ensureActiveSession()) return;
     sessionStore.setPlayerCharacter(charId);
     bump();
   }
 
   function setDifficulty(val) {
+    if (!ensureActiveSession()) return;
     sessionStore.setDifficulty(val);
     bump();
     toast(`已设定初始状态值：时间 / 士气 / 生命 = ${val}`);
   }
 
   function toggleTimer() {
+    if (!ensureActiveSession()) return;
     sessionStore.toggleTimer();
     bump();
   }
 
   function updateTracker(stat, delta) {
+    if (!ensureActiveSession()) return;
     sessionStore.updateTracker(stat, delta);
     bump();
   }
 
   function setMission(missionId) {
+    if (!ensureActiveSession()) return;
     sessionStore.setMission(missionId);
+    if (missionId) toast('已更新本局使命');
     bump();
   }
 
   function addDestiny(destinyId) {
+    if (!ensureActiveSession()) return;
     sessionStore.addDestiny(destinyId);
     bump();
   }
 
   function removeDestiny(destinyId) {
+    if (!ensureActiveSession()) return;
     sessionStore.removeDestiny(destinyId);
     bump();
   }
 
   function addCard(zone, cardId) {
+    if (!ensureActiveSession()) return;
     const n = Number(cardId);
     if (!Number.isInteger(n) || n <= 0) return toast('请输入有效卡号');
     sessionStore.addCardToZone(zone, n);
@@ -573,40 +616,49 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function removeCard(zone, cardId) {
+    if (!ensureActiveSession()) return;
     sessionStore.removeCardFromZone(zone, Number(cardId));
     bump();
   }
 
   function updateBoost(cardId, delta) {
+    if (!ensureActiveSession()) return;
     sessionStore.updateCardBoost(Number(cardId), delta);
     bump();
   }
 
   function addMemo(text) {
+    if (!ensureActiveSession()) return;
     if (!String(text || '').trim()) return;
     sessionStore.addManualNote(text);
     bump();
   }
 
   function setNodeAnnotation(locId, payload) {
+    if (!ensureActiveSession()) return;
     sessionStore.setNodeAnnotation(locId, payload);
     bump();
   }
 
   function addQuickMarker(locId, tag, extraNote = '') {
+    if (!ensureActiveSession()) return;
     sessionStore.addQuickMarker(locId, tag, extraNote);
     bump();
     toast(`已为地点 ${formatLocNumber(locId)} 添加标记：${tag}`);
   }
 
   function removeQuickMarker(locId, tag) {
+    if (!ensureActiveSession()) return;
     sessionStore.removeQuickMarker(locId, tag);
     bump();
   }
 
   function finishCurrentSession(payload) {
+    if (!ensureActiveSession()) return;
     sessionStore.finishSession(payload);
-    bump();
+    resetReader();
+    selectedNodeId.value = null;
+    routeTargetId.value = null;
     toast('本局已归档');
   }
 
@@ -671,6 +723,7 @@ export const useGameStore = defineStore('game', () => {
     flyRequest,
     activeSession,
     activePlayer,
+    isArchived,
     currentLocId,
     sessions,
     characters,
