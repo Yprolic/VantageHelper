@@ -1,24 +1,178 @@
 /**
  * Lightweight platform adapter: auto-detects Tauri v2 vs Web browser.
- * Unifies asset URLs, JSON save export/import, and PDF opening.
+ * Unifies asset URLs (including external media pack via `vantage-pack://`),
+ * JSON save export/import, media pack management, and PDF opening.
  */
+
+import {
+  MEDIA_PACK_PROTOCOL,
+  normalizeMediaRelPath,
+  resolveMediaAssetUrl,
+} from '../core/mediaAssets.js';
 
 export function isTauri() {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
 }
 
-export function assetUrl(relPath) {
-  if (!relPath) return '';
-  const clean = String(relPath).replace(/^\/+/, '');
-  if (clean.startsWith('tts_pack/')) {
-    return isTauri() ? `./${clean}` : `/${clean}`;
+export function isAndroidRuntime() {
+  if (typeof navigator === 'undefined') return false;
+  return /android/i.test(navigator.userAgent || '');
+}
+
+export function tauriConvertFileSrc(relPath, protocol = MEDIA_PACK_PROTOCOL) {
+  const fn = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__?.convertFileSrc : null;
+  if (typeof fn === 'function') {
+    return fn(relPath, protocol);
   }
-  return isTauri() ? `./tts_pack/${clean}` : `/tts_pack/${clean}`;
+  return `${protocol}://localhost/${encodeURIComponent(relPath)}`;
+}
+
+export function assetUrl(relPath, packStatus = null) {
+  if (!relPath) return '';
+  if (!isTauri()) {
+    const clean = String(relPath).replace(/^\/+/, '');
+    if (clean.startsWith('tts_pack/')) return `/${clean}`;
+    return `/tts_pack/${clean}`;
+  }
+  return resolveMediaAssetUrl(relPath, {
+    isTauri: true,
+    packStatus,
+    convertFileSrc: tauriConvertFileSrc,
+  });
 }
 
 export function dataUrl(relPath = 'data/app-data.json') {
   const clean = String(relPath).replace(/^\/+/, '');
   return isTauri() ? `./${clean}` : `/${clean}`;
+}
+
+/**
+ * Probe whether a locally-bundled ./tts_pack/ exists inside a full/lite Tauri build.
+ * Returns false on lightweight Release builds (dist/tts_pack omitted).
+ */
+export async function probeBundledMediaPack() {
+  if (!isTauri() || typeof fetch !== 'function') return false;
+  try {
+    const res = await fetch('./tts_pack/thumbs/0002.jpg', { method: 'GET' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function getMediaPackStatus() {
+  if (!isTauri()) {
+    return {
+      ready: true,
+      state: 'web',
+      packVersion: null,
+      schemaVersion: null,
+      rootSha256: null,
+      cards: 0,
+      thumbs: 0,
+      pdfs: 0,
+      totalFiles: 0,
+      totalBytes: 0,
+      installDir: '',
+      platform: 'web',
+      bundledAvailable: true,
+      error: null,
+    };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  const status = await invoke('media_pack_status');
+  let bundledAvailable = false;
+  if (!status?.ready) {
+    bundledAvailable = await probeBundledMediaPack();
+  }
+  return {
+    ...status,
+    bundledAvailable,
+  };
+}
+
+export async function verifyInstalledMediaPack() {
+  if (!isTauri()) return getMediaPackStatus();
+  const { invoke } = await import('@tauri-apps/api/core');
+  const status = await invoke('verify_media_pack');
+  return {
+    ...status,
+    bundledAvailable: false,
+  };
+}
+
+export async function pickAndImportMediaPackZip(onProgress = null) {
+  if (!isTauri()) {
+    throw new Error('仅原生客户端支持导入离线资源包');
+  }
+  const [{ open }, { Channel, invoke }] = await Promise.all([
+    import('@tauri-apps/plugin-dialog'),
+    import('@tauri-apps/api/core'),
+  ]);
+
+  // On Android, omitting `filters` sets Intent.type = "*/*" so Baidu Netdisk / Downloads .zip files
+  // with generic application/octet-stream MIME are always selectable in SAF pickers.
+  const openOpts = isAndroidRuntime()
+    ? { multiple: false }
+    : {
+        multiple: false,
+        title: '选择《万境奇旅》离线资源包 (.zip)',
+        filters: [{ name: '离线资源包 (.zip)', extensions: ['zip'] }],
+      };
+
+  const selected = await open(openOpts);
+  if (!selected) return { cancelled: true, status: null };
+  const source = Array.isArray(selected) ? selected[0] : selected;
+  if (!source) return { cancelled: true, status: null };
+
+  const channel = new Channel();
+  if (typeof onProgress === 'function') {
+    channel.onmessage = (msg) => onProgress(msg);
+  }
+  const status = await invoke('import_media_pack_zip', { source, onProgress: channel });
+  return {
+    cancelled: false,
+    status: { ...status, bundledAvailable: false },
+  };
+}
+
+export async function pickAndImportMediaPackDir(onProgress = null) {
+  if (!isTauri() || isAndroidRuntime()) {
+    throw new Error('当前平台请使用 .zip 资源包导入');
+  }
+  const [{ open }, { Channel, invoke }] = await Promise.all([
+    import('@tauri-apps/plugin-dialog'),
+    import('@tauri-apps/api/core'),
+  ]);
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: '选择包含 manifest.json 的资源包目录',
+  });
+  if (!selected) return { cancelled: true, status: null };
+  const sourceDir = Array.isArray(selected) ? selected[0] : selected;
+  if (!sourceDir) return { cancelled: true, status: null };
+
+  const channel = new Channel();
+  if (typeof onProgress === 'function') {
+    channel.onmessage = (msg) => onProgress(msg);
+  }
+  const status = await invoke('import_media_pack_dir', { sourceDir, onProgress: channel });
+  return {
+    cancelled: false,
+    status: { ...status, bundledAvailable: false },
+  };
+}
+
+export async function removeInstalledMediaPack() {
+  if (!isTauri()) return getMediaPackStatus();
+  const { invoke } = await import('@tauri-apps/api/core');
+  const status = await invoke('remove_media_pack');
+  const bundledAvailable = await probeBundledMediaPack();
+  return {
+    ...status,
+    bundledAvailable,
+  };
 }
 
 export async function exportJsonFile(jsonText, defaultFilename = 'wanjing-backup.json') {
@@ -79,7 +233,52 @@ export async function pickJsonFile() {
   });
 }
 
-export function openPdfDocument(pdfRelPath, page = 1) {
-  const url = `${assetUrl(pdfRelPath)}#page=${page || 1}`;
-  window.open(url, '_blank', 'noopener');
+export function openPdfDocument(pdfRelPath, page = 1, { packStatus = null, openExternally = false } = {}) {
+  const safePage = Number.isSafeInteger(Number(page)) && Number(page) > 0 ? Number(page) : 1;
+  if (!isTauri()) {
+    const url = `${assetUrl(pdfRelPath)}#page=${safePage}`;
+    window.open(url, '_blank', 'noopener');
+    return { ok: true, mode: 'web', url };
+  }
+
+  const norm = normalizeMediaRelPath(pdfRelPath);
+  if (!norm) return Promise.resolve({ ok: false, reason: 'invalid_path' });
+
+  if (!packStatus?.ready && !packStatus?.bundledAvailable) {
+    return Promise.resolve({ ok: false, reason: 'missing_pack' });
+  }
+
+  if (packStatus?.bundledAvailable && !packStatus?.ready) {
+    const url = `./tts_pack/${norm}#page=${safePage}`;
+    window.open(url, '_blank', 'noopener');
+    return Promise.resolve({ ok: true, mode: 'bundled', url });
+  }
+
+  return import('@tauri-apps/api/core')
+    .then(({ invoke }) =>
+      invoke('open_media_pack_pdf', {
+        relPath: norm,
+        page: safePage,
+        openExternally,
+      }).then(async (res) => {
+        if (res?.mode === 'protocol') {
+          const url = `${tauriConvertFileSrc(norm, MEDIA_PACK_PROTOCOL)}#page=${safePage}`;
+          const opened = window.open(url, '_blank', 'noopener');
+          if (!opened) {
+            return invoke('open_media_pack_pdf', {
+              relPath: norm,
+              page: safePage,
+              openExternally: true,
+            });
+          }
+          return { ...res, url };
+        }
+        return res;
+      }),
+    )
+    .catch((err) => ({
+      ok: false,
+      reason: 'error',
+      message: String(err?.message || err),
+    }));
 }

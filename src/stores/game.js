@@ -8,6 +8,7 @@ import { Opening, openingId } from '../core/opening.js';
 import { Departure } from '../core/departure.js';
 import { skills } from '../core/art.js';
 import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '../platform/index.js';
+import { useMediaPackStore } from './mediaPack.js';
 
 export const useGameStore = defineStore('game', () => {
   const ready = ref(false);
@@ -87,6 +88,7 @@ export const useGameStore = defineStore('game', () => {
       document.documentElement.dataset.theme = theme.value;
       ready.value = true;
       bump();
+      useMediaPackStore().refresh();
     } catch (err) {
       loadError.value = String(err?.message || err);
     }
@@ -769,7 +771,26 @@ export const useGameStore = defineStore('game', () => {
     const pdf = db.value?.getPdfs().find((p) => p.code === bookCode);
     page = Number.isSafeInteger(Number(page)) && Number(page) > 0 ? Number(page) : 1;
     if (!pdf?.pdf) return toast('未找到对应的 PDF 资源');
-    openPdfDocument(pdf.pdf, page);
+    const mediaPack = useMediaPackStore();
+    if (mediaPack.native && !mediaPack.available) {
+      toast('尚未导入离线资源包，请先导入以查看原书 PDF');
+      mediaPack.openModal();
+      return;
+    }
+    const res = openPdfDocument(pdf.pdf, page, { packStatus: mediaPack.status });
+    if (res && typeof res.then === 'function') {
+      res.then((outcome) => {
+        if (!outcome) return;
+        if (outcome.reason === 'missing_pack') {
+          toast('尚未导入离线资源包，请先导入以查看原书 PDF');
+          mediaPack.openModal();
+        } else if (outcome.mode === 'android_external_hint' && outcome.message) {
+          toast(outcome.message);
+        } else if (outcome.ok === false && outcome.message) {
+          toast(`打开 PDF 失败：${outcome.message}`);
+        }
+      });
+    }
   }
 
   function searchMap(query) {

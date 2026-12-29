@@ -1,23 +1,30 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useGameStore } from '@/stores/game.js';
-import { assetUrl } from '@/platform/index.js';
+import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 
 const store = useGameStore();
+const mediaPack = useMediaPackStore();
 const imgError = ref(false);
 
 const loc = computed(() => store.activeCardLocation);
 const mode = computed(() => store.cardMode);
 const imgSrc = ref('');
-watch(() => loc.value?.id, () => {
-  const card = loc.value;
-  imgSrc.value = assetUrl(card?.image || card?.thumb);
-  imgError.value = !imgSrc.value;
-}, { immediate: true });
+const missingPack = computed(() => mediaPack.native && !mediaPack.available);
+
+watch(
+  () => [loc.value?.id, mediaPack.available, mediaPack.versionTick],
+  () => {
+    const card = loc.value;
+    imgSrc.value = mediaPack.resolveAsset(card?.image || card?.thumb);
+    imgError.value = !imgSrc.value;
+  },
+  { immediate: true },
+);
 
 function onImageError() {
-  const thumb = assetUrl(loc.value?.thumb);
+  const thumb = mediaPack.resolveAsset(loc.value?.thumb);
   if (thumb && imgSrc.value !== thumb) imgSrc.value = thumb;
   else imgError.value = true;
 }
@@ -56,7 +63,14 @@ function toggleCompact() {
         :class="{ calibrated: store.cardFilterEnabled }"
         @error="onImageError"
       />
-      <div v-else class="art-fallback">原图暂不可用，请检查本地 tts_pack 资源</div>
+      <div v-else-if="missingPack" class="art-fallback pack-missing-guide">
+        <div class="pack-missing-title">尚未导入离线卡图资源包</div>
+        <p class="pack-missing-sub">故事书与地图均正常可用；导入一次资源包即可查看全部高清地点牌与原书 PDF。</p>
+        <button type="button" class="primary pack-import-cta" @click.stop="mediaPack.openModal()">
+          导入离线资源包 →
+        </button>
+      </div>
+      <div v-else class="art-fallback">原图暂不可用，请检查本地资源包</div>
     </div>
 
     <div class="card-tools">
@@ -147,6 +161,34 @@ function toggleCompact() {
   text-align: center;
   font-size: 13px;
   color: #cbd5e1;
+}
+
+.pack-missing-guide {
+  padding: 18px 14px;
+  background: linear-gradient(160deg, #17253a, #0f172a);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pack-missing-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+.pack-missing-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.pack-import-cta {
+  margin-top: 2px;
+  padding: 5px 12px;
+  font-size: 12.5px;
 }
 
 .card-tools {

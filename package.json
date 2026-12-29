@@ -6,8 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:bundle": "vite build && node scripts/prepare-bundle-assets.mjs",
+    "build:tauri": "vite build && node scripts/prepare-bundle-assets.mjs",
+    "build:bundle:slim": "vite build && node scripts/prepare-bundle-assets.mjs --mode=none",
+    "build:bundle": "vite build && node scripts/prepare-bundle-assets.mjs --mode=full",
     "build:bundle:lite": "vite build && node scripts/prepare-bundle-assets.mjs --mode=lite",
+    "pack:assets": "node scripts/pack-assets.mjs",
     "preview": "vite preview",
     "start": "node server.mjs",
     "smoke": "node scripts/chrome-smoke.mjs",

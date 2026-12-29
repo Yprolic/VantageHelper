@@ -1,10 +1,13 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
+import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { ENDING_TYPES, DIFFICULTY_PRESETS } from '@/core/sessionStore.js';
 import { formatLocNumber } from '@/core/dataStore.js';
+import { formatBytes } from '@/core/mediaAssets.js';
 
 const store = useGameStore();
+const mediaPack = useMediaPackStore();
 
 const elapsedText = ref('00:00:00');
 let timerHandle = null;
@@ -285,6 +288,33 @@ const TRACKER_META = [
       </form>
     </section>
 
+    <!-- Offline Media Pack Manager (Native Tauri / Lightweight Client) -->
+    <section v-if="mediaPack.native" class="card-box media-pack-card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 6px">
+        <h4 style="margin: 0">离线资源包（卡图 / PDF）</h4>
+        <span class="pack-badge" :class="{ ok: mediaPack.available }">
+          {{
+            mediaPack.status.ready
+              ? `已就绪 v${mediaPack.status.packVersion || '1'}`
+              : mediaPack.status.bundledAvailable
+                ? '已内置'
+                : '未导入'
+          }}
+        </span>
+      </div>
+      <p class="muted-note" style="margin: 0 0 8px">
+        <template v-if="mediaPack.status.ready">
+          已加载 {{ mediaPack.status.cards }} 张卡图、{{ mediaPack.status.pdfs }} 本原书 PDF（{{ formatBytes(mediaPack.status.totalBytes) }}），升级安装包自动复用。
+        </template>
+        <template v-else>
+          当前为轻量客户端（故事书与地图已内置）。导入一次离线资源包即可查看高清卡图与原书 PDF。
+        </template>
+      </p>
+      <button type="button" :class="{ primary: !mediaPack.available }" style="width: 100%" @click="mediaPack.openModal()">
+        {{ mediaPack.status.ready ? '管理 / 校验离线资源包' : '导入离线资源包 (.zip)' }}
+      </button>
+    </section>
+
     <!-- Backup Export / Import -->
     <div class="row">
       <button type="button" style="flex: 1" @click="store.exportBackup()">导出 JSON 存档</button>
@@ -452,6 +482,23 @@ h4 {
 .muted-note {
   font-size: 12px;
   color: var(--muted);
+}
+.pack-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--shade);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.pack-badge.ok {
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.4);
+  background: rgba(22, 163, 74, 0.12);
+}
+:root[data-theme='dark'] .pack-badge.ok {
+  color: #4ade80;
 }
 .modal-backdrop {
   position: fixed;

@@ -48,7 +48,22 @@ tmp/ocr-env/bin/python scripts/ocr/build_rebuilt_stories.py
 
 不同系统版本的 Vision 输出和运行耗时可能变化。核对汇总指标后，将 tmp/ocr/ocr-rebuilt-stories.json 复制到 data/，再执行 `bun run data` 和 `bun run test`。
 
-Tauri v2 通过 beforeBuildCommand 先运行 Vite，再复制资源。默认包含高清图，设置环境变量 BUNDLE_MODE=lite 可仅附带缩略图和配套媒体。两种模式都会重新生成 dist。原生构建还需要 Rust 及相应平台的开发工具。
+Tauri v2 通过 `beforeBuildCommand`（`bun run build:tauri`）先运行 Vite，再按 `BUNDLE_MODE` 准备可选静态资源：
+
+- `BUNDLE_MODE=none`（**默认，GitHub Release 轻量客户端**）：仅内置程序与 `data/app-data.json`，不打入 `cards/`、`thumbs/` 与 `assets/*.pdf`，安装包大幅瘦身；首次使用时在客户端内导入独立离线资源包，后续覆盖升级客户端自动保留并复用。
+- `BUNDLE_MODE=full`（`bun run build:bundle`）：本地离线全量包，附带高清卡图、缩略图与原书 PDF。
+- `BUNDLE_MODE=lite`（`bun run build:bundle:lite`）：本地精简离线包，仅附带缩略图与原书 PDF。
+
+### 独立离线静态资源包（仅素材变更时重打）
+
+静态重资源（`cards/`、`thumbs/`、`assets/*.pdf` 与含 SHA-256 清单的 `manifest.json`）独立打包到被 `.gitignore` 忽略的 `release-artifacts/`，适合通过网盘分发：
+
+~~~sh
+bun run pack:assets
+node scripts/pack-assets.mjs --verify=release-artifacts/vantage-assets-v1.zip
+~~~
+
+原生构建还需要 Rust 及相应平台的开发工具。
 
 ~~~sh
 bun run tauri build

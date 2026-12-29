@@ -4,6 +4,8 @@ dist/
 *.log
 tmp/
 releases/
+release-artifacts/
+dist-assets/
 public/tts_pack/
 src-tauri/target/
 src-tauri/gen/

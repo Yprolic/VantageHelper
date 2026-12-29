@@ -8,6 +8,7 @@ import StoryReader from './components/StoryReader.vue';
 import ExploreLog from './components/ExploreLog.vue';
 import SessionPanel from './components/SessionPanel.vue';
 import ActionDock from './components/ActionDock.vue';
+import MediaPackModal from './components/MediaPackModal.vue';
 
 const store = useGameStore();
 const searchInput = ref(null);
@@ -149,6 +150,8 @@ onMounted(() => {
       </footer>
     </aside>
   </div>
+
+  <MediaPackModal />
 
   <div v-if="store.toastMessage" class="toast-banner" role="status">
     {{ store.toastMessage }}
