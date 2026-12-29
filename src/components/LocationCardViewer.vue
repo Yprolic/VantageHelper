@@ -61,6 +61,13 @@ function toggleCompact() {
 
     <div class="card-tools">
       <strong class="card-num">{{ formatLocNumber(loc.id) }}</strong>
+      <span
+        v-if="store.currentSafeLocation?.region"
+        class="card-region-pill"
+        :title="`所属区域 ${store.currentSafeLocation.region}`"
+      >
+        {{ store.currentSafeLocation.region }}区
+      </span>
       <button
         type="button"
         class="mini-btn"
@@ -149,6 +156,16 @@ function toggleCompact() {
   padding: 7px 10px;
   background: var(--card);
   border-top: 1px solid var(--border);
+}
+
+.card-region-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--shade);
+  border: 1px solid var(--border);
+  color: var(--ink);
 }
 
 .card-num {

@@ -137,8 +137,10 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
           label: `${shortDir} (1)`,
         });
       } else if (info.availability === 'storybook') {
+        let hasDiscoveredDepart = false;
         for (const de of discoveries.get(locId) || []) {
           if (!matchesCompassDirection(de.dir, shortDir)) continue;
+          hasDiscoveredDepart = true;
           const id = `depart:${locId}:${de.dir}:${de.to}`;
           edgesMap.set(id, {
             id, from: locId, to: de.to, type: 'depart', dir: de.dir, uid: de.uid,
@@ -147,14 +149,17 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
             label: `${de.dir}* (${de.cost ?? '?'})`,
           });
         }
-        // Keep the printed star clickable even after a previous departure was logged.
-        const stubId = `star:${locId}:${shortDir}`;
-        ensureNode(stubId, 'star_stub');
-        const id = `stub:${locId}:${shortDir}`;
-        edgesMap.set(id, {
-          id, from: locId, to: stubId, type: 'star_stub', dir: shortDir,
-          cost: null, isVariableCost: false, label: `${shortDir}*`,
-        });
+        // Only show the undiscovered * stub; once a departure in this direction is discovered,
+        // the real depart edge replaces it (re-departing remains available via ActionDock / 四向离开).
+        if (!hasDiscoveredDepart) {
+          const stubId = `star:${locId}:${shortDir}`;
+          ensureNode(stubId, 'star_stub');
+          const id = `stub:${locId}:${shortDir}`;
+          edgesMap.set(id, {
+            id, from: locId, to: stubId, type: 'star_stub', dir: shortDir,
+            cost: null, isVariableCost: false, label: `${shortDir}*`,
+          });
+        }
       } else if (info.availability === 'blocked') {
         node.blockedDirs.push(shortDir);
       }
@@ -207,7 +212,7 @@ export function buildAtlasView(dataStore, session, globalAtlas, mode = 'session'
     if (visitedSet.has(edge.to) || (target.origin && !(edge.type === 'direct' && edge.from === active))) continue;
     const from = nodesMap.get(String(edge.from));
     const d = edge.dir;
-    const span = edge.type === 'star_stub' ? 0.53 : 1;
+    const span = edge.type === 'star_stub' ? 0.36 : 1;
     target.x = from.x + (Number(d.includes('E')) - Number(d.includes('W'))) * span;
     target.y = from.y + (Number(d.includes('S')) - Number(d.includes('N'))) * span;
     target.origin = edge.from;

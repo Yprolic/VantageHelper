@@ -246,6 +246,22 @@ export class SessionStore {
     this._save();
   }
 
+  clearRegion(locId) {
+    const s = this.getActiveSession();
+    if (!s || locId == null) return;
+    const id = String(Number(locId));
+    if (s.revealedRegions && id in s.revealedRegions) {
+      delete s.revealedRegions[id];
+    }
+    if (this.state.globalAtlas.revealedRegions && id in this.state.globalAtlas.revealedRegions) {
+      delete this.state.globalAtlas.revealedRegions[id];
+    }
+    if (this.state.globalAtlas.visitedLocations[Number(locId)]) {
+      this.state.globalAtlas.visitedLocations[Number(locId)].region = null;
+    }
+    this._save();
+  }
+
   deleteSession(sessionId) {
     this.state.sessions = this.state.sessions.filter((s) => s.id !== sessionId);
     if (this.state.activeSessionId === sessionId) {

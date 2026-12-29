@@ -179,7 +179,53 @@ test('legacy diagonal moves do not create roads or orange trails in either atlas
     const g = buildAtlasView(db, session, ss.state.globalAtlas, mode);
     assert.deepEqual(g.sessionTrail.map((e) => [e.from, e.to]), [[705, to], [to, 392]]);
     assert.ok(!g.edges.some((e) => (e.from === 705 && e.to === 392) || (e.from === 392 && e.to === 705)));
-    assert.ok(g.nodes.some((n) => n.id === 'star:705:N'));
+    assert.ok(g.edges.some((e) => e.type === 'depart' && e.from === 705 && e.to === to));
+    assert.ok(!g.nodes.some((n) => n.id === 'star:705:N'));
     assert.ok(ss.exportJson() === original);
   }
+});
+
+test('discovered star depart hides its star_stub on one-way and two-way moves and restores on undo', () => {
+  const ss = new SessionStore(new MemoryStorage());
+  const session = ss.createSession({ players: [{ startLocation: 626 }] });
+  let g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.ok(g.nodes.some((n) => n.id === 'star:626:S'));
+
+  const southUid = db.lookupBookEntries('depart', 626).find((e) => e.direction === 'S')?.uid;
+  const ev1 = ss.movePlayerTo(621, { reason: 'depart_star', dir: 'S', uid: southUid });
+  g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.ok(!g.nodes.some((n) => n.id === 'star:626:S'), 'discovered 626 S* stub should be hidden');
+  assert.ok(g.edges.some((e) => e.type === 'depart' && e.from === 626 && e.to === 621));
+  assert.ok(g.nodes.some((n) => n.id === 'star:621:N'), 'undiscovered 621 N* stub should remain visible');
+
+  const northUid = db.lookupBookEntries('depart', 621).find((e) => e.direction === 'N')?.uid;
+  const ev2 = ss.movePlayerTo(626, { reason: 'depart_star', dir: 'N', uid: northUid });
+  g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.ok(!g.nodes.some((n) => n.id === 'star:626:S'));
+  assert.ok(!g.nodes.some((n) => n.id === 'star:621:N'), 'discovered 621 N* stub should also be hidden');
+
+  ss.undoEvent(ev2.id);
+  g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.ok(g.nodes.some((n) => n.id === 'star:621:N'), 'undoing 621 N* restores star:621:N');
+
+  ss.undoEvent(ev1.id);
+  g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.ok(g.nodes.some((n) => n.id === 'star:626:S'), 'undoing 626 S* restores star:626:S');
+});
+
+test('manual region recording persists to session and globalAtlas and can be cleared', () => {
+  const ss = new SessionStore(new MemoryStorage());
+  const session = ss.createSession({ players: [{ startLocation: 621 }] });
+  let g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.equal(g.nodes.find((n) => n.id === 621).region, null);
+
+  ss.revealRegion(621, 'M');
+  g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.equal(g.nodes.find((n) => n.id === 621).region, 'M');
+  const gg = buildAtlasView(db, session, ss.state.globalAtlas, 'global');
+  assert.equal(gg.nodes.find((n) => n.id === 621).region, 'M');
+
+  ss.clearRegion(621);
+  g = buildAtlasView(db, session, ss.state.globalAtlas, 'session');
+  assert.equal(g.nodes.find((n) => n.id === 621).region, null);
 });

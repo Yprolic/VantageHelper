@@ -12,6 +12,33 @@ import OpeningGuide from './OpeningGuide.vue';
 const store = useGameStore();
 const lookupInput = ref('');
 const locateInput = ref('');
+const REGION_LETTERS = 'ABCDEFGHIJKLMNOP'.split('');
+const regionPickerOpen = ref(false);
+
+watch(
+  () => store.currentLocId,
+  () => {
+    regionPickerOpen.value = false;
+  },
+);
+
+function pickRegion(letter) {
+  if (store.currentLocId == null) return;
+  store.setLocationRegion(store.currentLocId, letter);
+  regionPickerOpen.value = false;
+}
+
+function syncRegion() {
+  if (store.currentLocId == null) return;
+  store.syncLocationRegion(store.currentLocId);
+  regionPickerOpen.value = false;
+}
+
+function clearRegion() {
+  if (store.currentLocId == null) return;
+  store.clearLocationRegion(store.currentLocId);
+  regionPickerOpen.value = false;
+}
 
 // #15 Interactive "选择一项" reveal state
 const revealedChoiceIndexes = ref(new Set());
@@ -212,16 +239,46 @@ function toggleChoice(idx) {
     <section v-if="store.currentLocId != null" class="card-box">
       <div class="row" style="justify-content: space-between; margin-bottom: 8px">
         <strong>当前位置 · {{ formatLocNumber(store.currentLocId) }}</strong>
-        <span
-          v-if="store.currentSafeLocation?.region"
-          class="region-tag"
-          :title="`区域 ${store.currentSafeLocation.region}`"
+        <button
+          type="button"
+          class="region-trigger"
+          :class="{ recorded: Boolean(store.currentSafeLocation?.region) }"
+          :title="store.currentSafeLocation?.region ? `当前已记录区域 ${store.currentSafeLocation.region}，点击修改` : '记录当前地点所属区域（A-P）'"
+          @click="regionPickerOpen = !regionPickerOpen"
         >
-          {{ store.currentSafeLocation.region }}
-        </span>
+          {{ store.currentSafeLocation?.region ? `区域 ${store.currentSafeLocation.region}` : '+ 记录区域' }}
+        </button>
+      </div>
+      <div v-if="regionPickerOpen" class="region-picker">
+        <div class="region-grid">
+          <button
+            v-for="letter in REGION_LETTERS"
+            :key="letter"
+            type="button"
+            class="region-btn"
+            :class="{ active: store.currentSafeLocation?.region === letter }"
+            @click="pickRegion(letter)"
+          >
+            {{ letter }}
+          </button>
+        </div>
+        <div class="row region-picker-actions">
+          <button type="button" class="ghost tiny-ref" @click="syncRegion">同步真实区域</button>
+          <button
+            v-if="store.currentSafeLocation?.region"
+            type="button"
+            class="ghost tiny-ref"
+            @click="clearRegion"
+          >
+            清除
+          </button>
+          <button type="button" class="ghost tiny-ref" style="margin-left: auto" @click="regionPickerOpen = false">
+            收起
+          </button>
+        </div>
       </div>
       <div class="row">
-        <button type="button" @click="store.cardExpandedId = store.currentLocId">查看地点牌</button>
+        <button type="button" @pointerdown.stop @click="store.cardExpandedId = store.currentLocId">查看地点牌</button>
         <button type="button" @click="store.openDeparturePanel()">四向离开</button>
         <button
           v-if="store.recentDirectMove"
@@ -504,6 +561,49 @@ function toggleChoice(idx) {
 .region-tag {
   min-width: 24px;
   text-align: center;
+}
+.region-trigger {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--shade);
+  border: 1px dashed var(--border);
+  color: var(--muted);
+}
+.region-trigger.recorded {
+  border-style: solid;
+  color: var(--ink);
+}
+.region-picker {
+  margin-bottom: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--shade);
+  border: 1px solid var(--border);
+}
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+.region-btn {
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  background: var(--page);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+.region-btn.active {
+  background: var(--ink);
+  color: var(--page);
+  border-color: var(--ink);
+}
+.region-picker-actions {
+  margin-top: 6px;
+  gap: 6px;
 }
 .archived-notice {
   margin: 0 0 8px;

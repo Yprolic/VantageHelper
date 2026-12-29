@@ -15,7 +15,7 @@ function actionForSkill(bookCode) {
 <template>
   <div class="action-dock">
     <div v-if="loc" class="exits-bar">
-      <button type="button" class="loc-btn" @click="store.cardExpandedId = store.currentLocId">
+      <button type="button" class="loc-btn" @pointerdown.stop @click="store.cardExpandedId = store.currentLocId">
         {{ formatLocNumber(store.currentLocId) }}
       </button>
       <button

@@ -188,6 +188,7 @@ function rebuildLayout() {
     if (!tiles.has(key)) tiles.set(key, makeContourTile(seed, color, theme));
     return {
       ns,
+      region: ns[0].region || null,
       px: mid(xs),
       py: mid(ys),
       w: 2.5 + span(xs) * 1.15,
@@ -252,6 +253,19 @@ function draw() {
     const pad = Math.max(grp.w, grp.h) * u * 0.5;
     if (x + pad < 0 || x - pad > width || y + pad < 0 || y - pad > height) continue;
     bg.drawImage(grp.tile, x - (grp.w * u) / 2, y - (grp.h * u) / 2, grp.w * u, grp.h * u);
+    // Zoom-out perception: translucent region letter watermark centered on explored region cluster
+    if (grp.region && z < 0.92) {
+      const alpha = Math.min(0.34, Math.max(0.1, (0.95 - z) * 0.55));
+      const fontSize = Math.round(Math.max(28, Math.min(72, Math.max(grp.w, grp.h) * u * 0.28)));
+      bg.save();
+      bg.globalAlpha = alpha;
+      bg.font = `900 ${fontSize}px system-ui, "PingFang SC", sans-serif`;
+      bg.fillStyle = grp.color;
+      bg.textAlign = 'center';
+      bg.textBaseline = 'middle';
+      bg.fillText(grp.region, x, y);
+      bg.restore();
+    }
   }
 
   const occupied = [];
@@ -305,6 +319,33 @@ function draw() {
     }
   };
 
+  // Detect cardinal directions where an explored edge (direct/depart) already arrives at a node,
+  // so an undiscovered opposing star_stub (e.g. 621 N* while 626->621 is already drawn) nudges aside
+  // and never covers the orange trail arrow.
+  const OPPOSITE_DIR = { N: 'S', S: 'N', E: 'W', W: 'E' };
+  const occupiedAxisDirs = new Set();
+  for (const e of drawEdges) {
+    if (e.type !== 'direct' && e.type !== 'depart') continue;
+    const opp = OPPOSITE_DIR[e.dir];
+    if (opp) occupiedAxisDirs.add(`${e.to}:${opp}`);
+  }
+  const starStubAdjust = (stubNode) => {
+    let dx = 0;
+    let dy = 0;
+    if (stubNode.origin === currentId) {
+      const signY = stubNode.dir === 'N' ? -1 : stubNode.dir === 'S' ? 1 : 0;
+      const signX = stubNode.dir === 'E' ? 1 : stubNode.dir === 'W' ? -1 : 0;
+      const minClear = 36;
+      if (signY) dy += signY * Math.max(0, minClear - 0.36 * u);
+      if (signX) dx += signX * Math.max(0, minClear - 0.36 * u);
+    }
+    if (occupiedAxisDirs.has(`${stubNode.origin}:${stubNode.dir}`)) {
+      if (stubNode.dir === 'N' || stubNode.dir === 'S') dx += 20;
+      else if (stubNode.dir === 'E' || stubNode.dir === 'W') dy += 20;
+    }
+    return { dx, dy };
+  };
+
   // 1. Base graph edges
   const seenUndirected = new Set();
   for (const e of drawEdges) {
@@ -316,11 +357,12 @@ function draw() {
     if (e.type === 'direct' && seenUndirected.has(pairKey)) continue;
     if (e.type === 'direct') seenUndirected.add(pairKey);
 
+    const adj = e.type === 'star_stub' ? starStubAdjust(b) : null;
     drawEdgeSegment(a, b, (x1, y1, x2, y2) => {
       c.save();
       c.beginPath();
       c.moveTo(x1, y1);
-      c.lineTo(x2, y2);
+      c.lineTo(x2 + (adj ? adj.dx : 0), y2 + (adj ? adj.dy : 0));
       if (e.type === 'star_stub') {
         c.strokeStyle = dark ? 'rgba(251,191,36,0.5)' : 'rgba(217,119,6,0.45)';
         c.lineWidth = 1.4;
@@ -434,15 +476,9 @@ function draw() {
       // #4b Low-zoom LOD: hide unvisited fog pills & * stubs so they never pile onto the current pin
       if (lowZoom) continue;
       if (n.status === 'star_stub') {
-        let sx = x;
-        let sy = y;
-        if (n.origin === currentId) {
-          const signY = n.dir === 'N' ? -1 : n.dir === 'S' ? 1 : 0;
-          const signX = n.dir === 'E' ? 1 : n.dir === 'W' ? -1 : 0;
-          const minClear = 42;
-          if (signY) sy += signY * Math.max(0, minClear - 0.53 * u);
-          if (signX) sx += signX * Math.max(0, minClear - 0.53 * u);
-        }
+        const adj = starStubAdjust(n);
+        const sx = x + adj.dx;
+        const sy = y + adj.dy;
         if (!isDirectNeighbor && !reserve(sx, sy, 12, 12)) continue;
         circle(c, sx, sy, 13, paper, gold, 1.5);
         drawLabel(c, '✳', sx, sy + 1, 15, gold, 700);
@@ -491,6 +527,17 @@ function draw() {
         addHit(12, 12);
       }
       renderedIds.push(n.id);
+    }
+
+    // High-zoom perception: crisp region letter badge on top-right of explored nodes
+    if (n.region && !lowZoom) {
+      const regColor = PALETTES[theme][(n.region.charCodeAt(0) - 65) % 6];
+      const rx = isHere ? x + 17 : x + pillRadius(n.number) - 2;
+      const ry = isHere ? y - 16 : y - 11;
+      c.save();
+      circle(c, rx, ry, 8.5, regColor, dark ? '#0f172a' : '#ffffff', 1.4);
+      drawLabel(c, n.region, rx, ry + 0.5, 9.5, '#ffffff', 800);
+      c.restore();
     }
 
     // #9 Quick marker badge above node

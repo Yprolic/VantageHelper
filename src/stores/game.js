@@ -695,6 +695,37 @@ export const useGameStore = defineStore('game', () => {
     bump();
   }
 
+  function setLocationRegion(locId, regionLetter) {
+    if (!ensureActiveSession()) return;
+    const clean = String(regionLetter || '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-P]$/.test(clean)) return;
+    sessionStore.revealRegion(locId, clean);
+    bump();
+    toast(`已记录地点 ${formatLocNumber(locId)} 所属区域：${clean}`);
+  }
+
+  function syncLocationRegion(locId) {
+    if (!ensureActiveSession()) return null;
+    const real = db.value?.getLocation(locId)?.region || null;
+    if (!real) {
+      toast('该地点暂无区域记录');
+      return null;
+    }
+    sessionStore.revealRegion(locId, real);
+    bump();
+    toast(`已同步地点 ${formatLocNumber(locId)} 区域：${real}`);
+    return real;
+  }
+
+  function clearLocationRegion(locId) {
+    if (!ensureActiveSession()) return;
+    sessionStore.clearRegion(locId);
+    bump();
+    toast(`已清除地点 ${formatLocNumber(locId)} 的区域记录`);
+  }
+
   function finishCurrentSession(payload) {
     if (!ensureActiveSession()) return;
     sessionStore.finishSession(payload);
@@ -825,6 +856,9 @@ export const useGameStore = defineStore('game', () => {
     setNodeAnnotation,
     addQuickMarker,
     removeQuickMarker,
+    setLocationRegion,
+    syncLocationRegion,
+    clearLocationRegion,
     finishCurrentSession,
     exportBackup,
     importBackup,
