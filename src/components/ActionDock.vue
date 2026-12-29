@@ -45,7 +45,7 @@ function actionForSkill(bookCode) {
         type="button"
         class="skill-btn"
         :class="'sk-' + bookCode"
-        :disabled="Boolean(loc) && !actionForSkill(bookCode)"
+        :title="actionForSkill(bookCode)?.used ? '已有行动记录，可按规则再次使用' : verbs[i] + '故事书'"
         @click="store.openSkillAction(i)"
       >
         <svg viewBox="0 0 24 24" class="sk-svg"><path :d="SKILL_PATHS[i]" /></svg>

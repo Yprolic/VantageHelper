@@ -401,6 +401,14 @@ def main():
         for uid, entry in book.get("entries", {}).items():
             uid_index[uid] = (book_code, entry)
 
+    # Card 0393 prints 问候 in the orange slot. Preserve existing action IDs in old saves.
+    actions = data["cards"]["393"]["stories"]
+    if not any(action["book"] == "engage" for action in actions):
+        actions.insert(2, {
+            "action_uid": "action:0393:engage", "action": "问候", "family": "交谈",
+            "event_uid": "story:engage:0393:01", "book": "engage", "entry": 393, "repeatable": False,
+        })
+
     # 1. Fix character names (#16)
     for cid, name in CHARACTER_NAMES.items():
         card = data["cards"].get(str(cid))

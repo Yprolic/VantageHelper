@@ -336,6 +336,7 @@ function toggleChoice(idx) {
         </strong>
       </div>
 
+      <p v-if="s.ruleWarning" class="muted-note action-reminder">{{ s.ruleWarning }}</p>
       <CostStrip :cost="selectedMeta?.cost" />
 
       <div class="seal" role="region" aria-label="封印结果，掷骰后展开">
@@ -369,6 +370,7 @@ function toggleChoice(idx) {
         </span>
       </div>
 
+      <p v-if="s.ruleWarning && selectedMeta?.cost == null" class="muted-note action-reminder">{{ s.ruleWarning }}</p>
       <article class="prose-card">
         <!-- #5 Clear visual header & divider between title and body (#7b book-color verb) -->
         <header v-if="revealedEntry.heading" class="prose-header" :style="{ '--sk-color': bookMeta.color }">

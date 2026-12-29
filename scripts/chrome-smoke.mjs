@@ -264,6 +264,52 @@ try {
   await mapContext.close();
   console.log('directed canvas travel ok');
 
+  step = 'orange action and repeat';
+  const skillContext = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  const skillPage = await skillContext.newPage();
+  skillPage.setDefaultTimeout(5000);
+  await skillPage.goto(url);
+  const startAt = async (id) => {
+    await skillPage.locator('input[placeholder*="手动登记"]').fill(String(id));
+    await skillPage.getByRole('button', { name: '登记位置' }).click();
+    await skillPage.locator('.mode-large .primary').click();
+  };
+  await startAt(393);
+  const orange = skillPage.locator('.skill-btn.sk-engage');
+  const stories = () => skillPage.evaluate((key) => {
+    const state = JSON.parse(localStorage.getItem(key));
+    return state.sessions.find((s) => s.id === state.activeSessionId).timeline.filter((e) => e.type === 'story').length;
+  }, name);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await skillPage.locator('.skill-btn:enabled').count(), 6);
+    assert.equal(await orange.evaluate((el) => getComputedStyle(el).opacity), '1');
+    await orange.click();
+    await skillPage.locator('.sealed-stage').waitFor();
+    assert.equal(await skillPage.locator('.challenge-die').count(), 2);
+    assert.equal(await skillPage.locator('.action-reminder').count(), i);
+    assert.equal(await skillPage.locator('.prose-body').count(), 0);
+    assert.equal(await stories(), i);
+    await skillPage.locator('.reveal-btn').click();
+    await skillPage.locator('.prose-body').waitFor();
+    assert.equal(await stories(), i + 1);
+  }
+  await skillContext.close();
+  step = 'manual skill lookup';
+  const manual = await browser.newPage();
+  manual.setDefaultTimeout(5000);
+  await manual.goto(url);
+  await manual.locator('input[placeholder*="手动登记"]').fill('008');
+  await manual.getByRole('button', { name: '登记位置' }).click();
+  await manual.locator('.mode-large .primary').click();
+  await manual.locator('.skill-btn.sk-engage').click();
+  await manual.locator('.selector-trigger:has-text("接触")').waitFor();
+  await manual.locator('.lookup-form input').fill('393');
+  await manual.locator('.lookup-form button[type=submit]').click();
+  await manual.locator('.sealed-stage').waitFor();
+  assert.equal(await manual.locator('.prose-body').count(), 0);
+  await manual.close();
+  console.log('repeat and manual skill lookup ok');
+
   step = 'choice disclosure';
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);

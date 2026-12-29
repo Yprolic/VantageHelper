@@ -427,17 +427,26 @@ export const useGameStore = defineStore('game', () => {
   function openSkillAction(skillIndex) {
     const bookCode = skills[skillIndex];
     const loc = currentSafeLocation.value;
-    if (!loc) {
-      selectedBook.value = bookCode;
-      activeTab.value = 'book';
-      return;
+    if (!bookCode) return;
+    const action = loc?.actions.find((a) => a.book === bookCode);
+    if (action) return openLocationAction(action);
+
+    // Missing card links can still have a matching book entry. Skip OCR placeholders.
+    selectedBook.value = bookCode;
+    const entries = loc ? db.value.lookupBookEntries(bookCode, loc.id) : [];
+    if (entries.length && entries.every((e) => e.page_source === 'ocr_exact' && e.cost != null && e.heading && e.text)) {
+      return openStoryEntry({
+        book: bookCode,
+        entry: loc.id,
+        source: 'location_action',
+        contextLocId: loc.id,
+        actionUid: entries.length === 1 ? entries[0].uid : null,
+        alreadyUsedAction: sessionStore.hasUsedLocationActionLimit(loc.id),
+      });
     }
-    const matched = loc.actions.filter((a) => a.book === bookCode);
-    if (matched.length === 0) {
-      toast('当前地点牌没有该技能行动');
-      return;
-    }
-    openLocationAction(matched[0], currentLocId.value);
+    resetReader();
+    activeTab.value = 'book';
+    if (loc) toast(`已打开${BOOK_LABELS[bookCode]}，请按物品或效果输入编号`);
   }
 
   function manualLookup(bookCode, rawId, confirmed = false) {

@@ -199,7 +199,7 @@ export class DisclosureController {
 
     const ruleWarning =
       alreadyUsedAction && !repeatable
-        ? '规则提醒：本局你已在此地点执行过地点行动（每地点通常仅限 1 次，除非卡牌或结果允许）。如确认合规可继续。'
+        ? '此处已有行动记录。请根据物品、持续效果或其他规则判断能否再次行动。'
         : null;
 
     const candidates = entries.map((e) => ({
@@ -228,7 +228,7 @@ export class DisclosureController {
       candidates,
     };
 
-    if (entries.length > 1 || source === 'depart_star' || ruleWarning) {
+    if (entries.length > 1 || source === 'depart_star') {
       this.state = {
         ...base,
         stage: 'L1_BRANCH',

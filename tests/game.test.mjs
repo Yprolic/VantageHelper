@@ -308,3 +308,65 @@ test('revealed departure allows its own result, never a jump from a reopened log
   assert.equal(game.moveToLocation(to, { uid }), null);
   assert.equal(game.currentLocId, 705);
 });
+
+test('393 orange action stays playable and records once per deliberate reveal, including repeats', async (t) => {
+  const { game } = await setup(t);
+  game.createNewSession({ players: [{ startLocation: 393 }] });
+  const session = game.activeSession;
+  const orange = game.currentSafeLocation.actions.find((a) => a.book === 'engage');
+  assert.equal(orange.action, '问候');
+  const visited = [...session.visitedLocations];
+  for (let i = 0; i < 2; i++) {
+    game.openSkillAction(2);
+    const state = game.readerState;
+    assert.equal(state.stage, 'L2_COST');
+    assert.equal(state.selectedUid, orange.event_uid);
+    assert.equal(state.selectedMeta.cost, 2);
+    assert.equal(state.revealedEntry, null);
+    assert.equal(Boolean(state.ruleWarning), i > 0);
+    assert.equal(session.timeline.length, i);
+    game.revealStoryResult();
+    game.revealStoryResult();
+    assert.equal(game.readerState.stage, 'L3_RESULT');
+    assert.equal(session.timeline.length, i + 1);
+    assert.equal(session.timeline.at(-1).uid, orange.event_uid);
+    assert.deepEqual(session.usedLocationActions[393], [orange.action_uid]);
+  }
+  assert.notEqual(session.timeline[0].id, session.timeline[1].id);
+  assert.deepEqual(session.visitedLocations, visited);
+  game.undoLastEvent();
+  assert.deepEqual(session.usedLocationActions[393], [orange.action_uid]);
+  game.undoLastEvent();
+  assert.deepEqual(session.usedLocationActions[393], []);
+  game.finishCurrentSession({});
+  const before = game.sessionStore.exportJson();
+  game.openSkillAction(2);
+  game.revealStoryResult();
+  assert.ok(game.sessionStore.exportJson() === before);
+});
+
+test('missing skill links use a matching sealed entry or return to manual lookup without writing', async (t) => {
+  const { game } = await setup(t);
+  game.createNewSession({ players: [{ startLocation: 392 }] });
+  game.openSkillAction(2);
+  assert.equal(game.readerState.stage, 'L2_COST');
+  assert.equal(game.readerState.entryNum, 392);
+  assert.equal(game.readerState.book, 'engage');
+  assert.equal(game.readerState.revealedEntry, null);
+  game.createNewSession({ players: [{ startLocation: 8 }] });
+  const before = game.sessionStore.exportJson();
+  game.chooseExitDirection('east');
+  assert.ok(game.departureState.pending);
+  game.openSkillAction(2);
+  assert.equal(game.departureState.pending, null);
+  assert.equal(game.readerState.stage, 'IDLE');
+  assert.equal(game.selectedBook, 'engage');
+  assert.equal(game.activeTab, 'book');
+  game.openSkillAction(1);
+  assert.equal(game.readerState.stage, 'IDLE');
+  assert.equal(game.selectedBook, 'look');
+  assert.ok(game.sessionStore.exportJson() === before);
+  game.manualLookup('engage', 393);
+  assert.equal(game.readerState.stage, 'L2_COST');
+  assert.equal(game.isKnown(393), false);
+});
