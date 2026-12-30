@@ -52,7 +52,7 @@ export function assetUrl(relPath, packStatus = null) {
 
 export function dataUrl(relPath = 'data/app-data.json') {
   const clean = String(relPath).replace(/^\/+/, '');
-  return isTauri() ? `./${clean}` : `/${clean}`;
+  return `./${clean}`;
 }
 
 /**

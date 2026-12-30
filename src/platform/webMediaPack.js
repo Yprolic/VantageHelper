@@ -126,9 +126,9 @@ function buildStatusFromManifest(manifest) {
 export async function probeWebServerMediaPack() {
   if (typeof fetch !== 'function') return false;
   try {
-    let res = await fetch('/tts_pack/thumbs/0002.jpg', { method: 'HEAD', cache: 'no-store' });
+    let res = await fetch('./tts_pack/thumbs/0002.jpg', { method: 'HEAD', cache: 'no-store' });
     if (res.status === 405) {
-      res = await fetch('/tts_pack/thumbs/0002.jpg', { method: 'GET', cache: 'no-store' });
+      res = await fetch('./tts_pack/thumbs/0002.jpg', { method: 'GET', cache: 'no-store' });
     }
     if (!res.ok) return false;
     const ct = (res.headers?.get?.('content-type') || '').toLowerCase();
