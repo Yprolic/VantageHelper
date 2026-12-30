@@ -866,7 +866,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   async function exportBackup() {
-    const res = await exportJsonFile(sessionStore.exportJson(), `wanjing-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    const res = await exportJsonFile(sessionStore.exportJson(), `vantage-backup-${new Date().toISOString().slice(0, 10)}.json`);
     if (res?.saved) toast('存档已导出');
   }
 

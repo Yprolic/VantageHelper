@@ -175,7 +175,7 @@ export async function removeInstalledMediaPack() {
   };
 }
 
-export async function exportJsonFile(jsonText, defaultFilename = 'wanjing-backup.json') {
+export async function exportJsonFile(jsonText, defaultFilename = 'vantage-backup.json') {
   if (isTauri()) {
     try {
       const [{ save }, { writeTextFile }] = await Promise.all([

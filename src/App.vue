@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { getStampDef, stampColor } from '@/core/locationStamps.js';
+import { dataUrl } from '@/platform/index.js';
 import AtlasCanvas from './components/AtlasCanvas.vue';
 import LocationCardViewer from './components/LocationCardViewer.vue';
 import StoryReader from './components/StoryReader.vue';
@@ -12,6 +13,7 @@ import ActionDock from './components/ActionDock.vue';
 import MediaPackModal from './components/MediaPackModal.vue';
 
 const store = useGameStore();
+const brandIconUrl = dataUrl('icons/icon-192.png');
 const searchInput = ref(null);
 const searchQuery = ref('');
 const searchOpen = ref(false);
@@ -79,11 +81,7 @@ onMounted(() => {
       <!-- Floating Top Header -->
       <header class="map-header">
         <strong class="brand">
-          <svg viewBox="0 0 24 24" class="brand-icon">
-            <circle cx="12" cy="12" r="10" />
-            <path d="M17 6 14 14 7 18 10 10Z" />
-            <circle cx="12" cy="12" r="1" />
-          </svg>
+          <img :src="brandIconUrl" alt="VantageHelper" class="brand-icon" />
           万境奇旅
         </strong>
 
@@ -221,11 +219,11 @@ onMounted(() => {
 }
 
 .brand-icon {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: cover;
+  display: block;
 }
 
 .finder-box {

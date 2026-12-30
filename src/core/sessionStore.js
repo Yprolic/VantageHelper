@@ -12,7 +12,8 @@
 
 import { isValidStampId } from './locationStamps.js';
 
-const STORAGE_KEY = 'wanjing_helper_state_v1';
+const STORAGE_KEY = 'vantage_helper_state_v1';
+const LEGACY_STORAGE_KEY = 'wanjing_helper_state_v1';
 
 export const ENDING_TYPES = [
   { id: 'mission_victory', label: '使命胜利' },
@@ -71,7 +72,7 @@ export class SessionStore {
 
   _load() {
     try {
-      const raw = this.storage.getItem(STORAGE_KEY);
+      const raw = this.storage.getItem(STORAGE_KEY) || this.storage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) return this._defaultState();
       const parsed = JSON.parse(raw);
       return {

@@ -16,7 +16,7 @@
 # 1. 初始化 Capacitor（使用现有 public/ 作为 webDir）
 npm init -y
 npm i @capacitor/core @capacitor/cli @capacitor/android
-npx cap init "万境奇旅辅助台" "com.wanjing.helper" --web-dir public
+npx cap init "VantageHelper" "com.vantage.helper" --web-dir public
 
 # 2. 若需完全离线内嵌卡图，将 tts_pack/thumbs 与 tts_pack/cards 复制到 public/tts_pack/
 #    （只拷 thumbs 约数十 MB，全量 cards + PDF 体积较大按需拷贝）

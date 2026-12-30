@@ -87,7 +87,7 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/wanjing-helper.exe
+            src-tauri/target/release/vantage-helper.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -146,8 +146,33 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Initialize Tauri Android project
-        run: bun run tauri android init --ci --skip-targets-install
+      - name: Initialize Tauri Android project and sync custom F1 launcher icons
+        run: |
+          set -euo pipefail
+          bun run tauri android init --ci --skip-targets-install
+          android_res="src-tauri/gen/android/app/src/main/res"
+          default_sha="$(sha256sum "$android_res/mipmap-xxxhdpi/ic_launcher.png" | awk '{print $1}')"
+          bun run tauri icon src-tauri/icons/icon.png --ios-color "#F3EDDE"
+          mkdir -p "$android_res/values" "$android_res/drawable"
+          cat > "$android_res/values/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#F3EDDE</color>
+          </resources>
+          XML
+          cat > "$android_res/drawable/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#F3EDDE" />
+          </shape>
+          XML
+          rm -f "$android_res/drawable-v24/ic_launcher_foreground.xml"
+          after_sha="$(sha256sum "$android_res/mipmap-xxxhdpi/ic_launcher.png" | awk '{print $1}')"
+          test -s "$android_res/mipmap-xxxhdpi/ic_launcher.png"
+          test -s "$android_res/mipmap-xxxhdpi/ic_launcher_foreground.png"
+          test "$after_sha" != "$default_sha"
+          test "$after_sha" != "dae1ff05b101efea50e4b622fe6a3af8ba8f761162fa7c4fd864adc7cb39eeac"
+          test "$(stat -c%s "$android_res/mipmap-xxxhdpi/ic_launcher.png")" -gt 20000
 
       - name: Build Android APK (arm64, lightweight client)
         env:
@@ -180,20 +205,21 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          key="$(mktemp "$RUNNER_TEMP/wanjing.XXXXXXXX")"
+          key="$(mktemp "$RUNNER_TEMP/vantage.XXXXXXXX")"
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "${KEYSTORE_B64:?}" | base64 --decode > "$key"
           unset KEYSTORE_B64
+          # Keep existing keystore alias (`wanjing-release`) baked into GitHub Secret ANDROID_RELEASE_KEYSTORE_B64.
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
             --ks "$key" --ks-type PKCS12 --ks-key-alias wanjing-release \
             --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
-            --out "$RUNNER_TEMP/WanjingHelper-arm64.apk" "$RUNNER_TEMP/aligned.apk"
+            --out "$RUNNER_TEMP/VantageHelper-arm64.apk" "$RUNNER_TEMP/aligned.apk"
 
       - name: Verify alignment, APK integrity, ABI and pinned signer
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/37.0.0"
-          apk="$RUNNER_TEMP/WanjingHelper-arm64.apk"
+          apk="$RUNNER_TEMP/VantageHelper-arm64.apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification.txt"
           # Build Tools 37 uses "V3.0 Signer:" instead of "Signer #1".
@@ -204,14 +230,14 @@ jobs:
           test "$signer" = "dd0ed2db153e51610078c9483e2bfaa56f60f61ad05f30ba3c4c499790346d2e"
           unzip -tq "$apk"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/entries.txt"
-          grep -Fxq 'lib/arm64-v8a/libwanjing_helper_lib.so' "$RUNNER_TEMP/entries.txt"
+          grep -Fxq 'lib/arm64-v8a/libvantage_helper_lib.so' "$RUNNER_TEMP/entries.txt"
           if grep -Eiq '\.(keystore|jks|p12|pfx|key|pem)$' "$RUNNER_TEMP/entries.txt"; then exit 1; fi
 
       - name: Upload verified APK only
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: ${{ runner.temp }}/WanjingHelper-arm64.apk
+          path: ${{ runner.temp }}/VantageHelper-arm64.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -230,10 +256,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir release
-          cp artifacts/android-apk/WanjingHelper-arm64.apk release/
-          cp artifacts/windows-tauri-app/wanjing-helper.exe release/
-          cp "artifacts/windows-tauri-app/bundle/nsis/WanjingHelper_${GITHUB_REF_NAME#v}_x64-setup.exe" release/
-          cp "artifacts/windows-tauri-app/bundle/msi/WanjingHelper_${GITHUB_REF_NAME#v}_x64_en-US.msi" release/
+          cp artifacts/android-apk/VantageHelper-arm64.apk release/
+          cp artifacts/windows-tauri-app/vantage-helper.exe release/
+          cp "artifacts/windows-tauri-app/bundle/nsis/VantageHelper_${GITHUB_REF_NAME#v}_x64-setup.exe" release/
+          cp "artifacts/windows-tauri-app/bundle/msi/VantageHelper_${GITHUB_REF_NAME#v}_x64_en-US.msi" release/
           test -s artifacts/web-dist/index.html
           test -s artifacts/web-dist/data/app-data.json
           if find artifacts/web-dist -type f | grep -Ei '\.(keystore|jks|p12|pfx|key|pem|apk)$'; then exit 1; fi

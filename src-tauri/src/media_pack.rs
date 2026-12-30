@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
 pub const MEDIA_PACK_SCHEMA_VERSION: u32 = 1;
-pub const MEDIA_PACK_ID: &str = "wanjing-media-pack";
+pub const MEDIA_PACK_ID: &str = "vantage-media-pack";
+pub const LEGACY_MEDIA_PACK_ID: &str = "wanjing-media-pack";
 pub const PACK_DIR_NAME: &str = "media-pack";
 pub const STAGING_DIR_NAME: &str = "media-pack.staging";
 pub const BACKUP_DIR_NAME: &str = "media-pack.prev";
@@ -226,7 +227,7 @@ pub fn validate_manifest(manifest: &MediaPackManifest) -> Result<(), String> {
             manifest.schema_version, MEDIA_PACK_SCHEMA_VERSION
         ));
     }
-    if manifest.pack_id != MEDIA_PACK_ID {
+    if manifest.pack_id != MEDIA_PACK_ID && manifest.pack_id != LEGACY_MEDIA_PACK_ID {
         return Err(format!("资源包标识不匹配：{}", manifest.pack_id));
     }
     if manifest.pack_version.trim().is_empty() {

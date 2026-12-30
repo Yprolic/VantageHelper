@@ -93,7 +93,7 @@ test('resolveMediaAssetUrl & isMediaAvailable handle Web, Tauri external pack, T
 });
 
 test('pack-assets builds deterministic manifest, packs valid ZIP, ignores non-PDF assets, and detects tampering', async (t) => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wanjing-pack-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vantage-pack-test-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const srcDir = path.join(tmpDir, 'tts_pack');
@@ -155,6 +155,48 @@ test('pack-assets builds deterministic manifest, packs valid ZIP, ignores non-PD
   // Tamper manifest counts -> validator must reject
   const badManifest = { ...manifest, counts: { ...manifest.counts, cards: 99 } };
   assert.equal(validateMediaManifest(badManifest).valid, false);
+
+  // Legacy packId ('wanjing-media-pack') remains backwards-compatible for already-distributed packs
+  const legacyManifest = { ...manifest, packId: 'wanjing-media-pack' };
+  assert.equal(validateMediaManifest(legacyManifest).valid, true);
+});
+
+test('VantageHelper branding, Tauri config, Cargo lib, Web manifest, and F1 icon assets are consistent', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const tauriConf = JSON.parse(fs.readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
+  const webManifest = JSON.parse(fs.readFileSync(new URL('../public/manifest.json', import.meta.url), 'utf8'));
+  const cargoToml = fs.readFileSync(new URL('../src-tauri/Cargo.toml', import.meta.url), 'utf8');
+  const mainRs = fs.readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8');
+  const workflow = fs.readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8');
+
+  assert.equal(pkg.name, 'vantage-helper');
+  assert.equal(tauriConf.productName, 'VantageHelper');
+  assert.equal(tauriConf.identifier, 'com.vantage.helper');
+  assert.match(cargoToml, /name = "vantage-helper"/);
+  assert.match(cargoToml, /name = "vantage_helper_lib"/);
+  assert.match(mainRs, /vantage_helper_lib::run\(\)/);
+  assert.match(workflow, /VantageHelper-arm64\.apk/);
+  assert.match(workflow, /libvantage_helper_lib\.so/);
+  assert.match(workflow, /--ks-key-alias wanjing-release/);
+  assert.match(workflow, /bun run tauri icon src-tauri\/icons\/icon\.png/);
+
+  assert.equal(webManifest.background_color, '#F3EDDE');
+  assert.equal(webManifest.theme_color, '#F3EDDE');
+  assert.ok(Array.isArray(webManifest.icons) && webManifest.icons.length >= 2);
+
+  for (const rel of [
+    '../src-tauri/icons/icon.png',
+    '../src-tauri/icons/icon.ico',
+    '../src-tauri/icons/icon.icns',
+    '../src-tauri/icons/128x128.png',
+    '../src-tauri/icons/android/mipmap-xxxhdpi/ic_launcher.png',
+    '../public/favicon.ico',
+    '../public/apple-touch-icon.png',
+    '../public/icons/icon-192.png',
+    '../public/icons/icon-512.png',
+  ]) {
+    assert.ok(fs.existsSync(new URL(rel, import.meta.url)), `missing icon asset: ${rel}`);
+  }
 });
 
 test('game.openPdf degrades gracefully and opens MediaPackModal when native pack is missing', async (t) => {

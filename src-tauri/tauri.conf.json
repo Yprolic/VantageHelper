@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "WanjingHelper",
+  "productName": "VantageHelper",
   "version": "2.1.0",
-  "identifier": "com.wanjing.helper",
+  "identifier": "com.vantage.helper",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:5173",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "万境奇旅 · VANTAGE",
+        "title": "万境奇旅 · VantageHelper",
         "width": 1280,
         "height": 820,
         "minWidth": 800,

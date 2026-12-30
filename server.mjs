@@ -97,7 +97,7 @@ export const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Wanjing Helper listening on http://${HOST}:${server.address().port}`);
+  console.log(`VantageHelper listening on http://${HOST}:${server.address().port}`);
   console.log(`Serve dir: ${SERVE_DIR}`);
   console.log(`TTS pack dir: ${TTS_PACK_DIR}`);
 });

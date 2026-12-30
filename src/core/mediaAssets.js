@@ -10,7 +10,8 @@
  */
 
 export const MEDIA_PACK_SCHEMA_VERSION = 1;
-export const MEDIA_PACK_ID = 'wanjing-media-pack';
+export const MEDIA_PACK_ID = 'vantage-media-pack';
+export const ACCEPTED_MEDIA_PACK_IDS = new Set([MEDIA_PACK_ID, 'wanjing-media-pack']);
 export const MEDIA_PACK_PROTOCOL = 'vantage-pack';
 
 export const ALLOWED_PACK_PREFIXES = ['cards/', 'thumbs/', 'assets/'];
@@ -59,7 +60,7 @@ export function validateMediaManifest(manifest) {
   if (manifest.schemaVersion !== MEDIA_PACK_SCHEMA_VERSION) {
     errors.push(`unsupported schemaVersion: ${manifest.schemaVersion}`);
   }
-  if (manifest.packId !== MEDIA_PACK_ID) {
+  if (!ACCEPTED_MEDIA_PACK_IDS.has(manifest.packId)) {
     errors.push(`unexpected packId: ${manifest.packId}`);
   }
   if (!manifest.packVersion || typeof manifest.packVersion !== 'string') {

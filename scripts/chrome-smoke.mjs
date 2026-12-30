@@ -89,7 +89,7 @@ try {
     await click('.card-tools button');
     assert.equal(await filter(), 'none');
     await click('.card-tools .primary');
-    const saved = () => p.evaluate(() => localStorage.getItem('wanjing_helper_state_v1'));
+    const saved = () => p.evaluate(() => localStorage.getItem('vantage_helper_state_v1'));
     const beforeMove = await saved();
     assert.ok(beforeMove);
     const start = await loc('.loc-btn').textContent();
@@ -192,7 +192,7 @@ try {
   fixture.movePlayerTo(705, { reason: 'manual_set' });
   fixture.movePlayerTo(392, { reason: 'manual_set' });
   fixture.movePlayerTo(705, { reason: 'manual_set' });
-  const name = 'wanjing_helper_state_v1';
+  const name = 'vantage_helper_state_v1';
   const value = memory.getItem(name);
   const mapContext = await browser.newContext({
     viewport: { width: 1440, height: 960 },
