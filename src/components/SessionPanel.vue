@@ -288,8 +288,8 @@ const TRACKER_META = [
       </form>
     </section>
 
-    <!-- Offline Media Pack Manager (Native Tauri / Lightweight Client) -->
-    <section v-if="mediaPack.native" class="card-box media-pack-card">
+    <!-- Offline Media Pack Manager (PC / Web Imported / Missing) -->
+    <section v-if="mediaPack.canManage" class="card-box media-pack-card">
       <div class="row" style="justify-content: space-between; margin-bottom: 6px">
         <h4 style="margin: 0">离线资源包（卡图 / PDF）</h4>
         <span class="pack-badge" :class="{ ok: mediaPack.available }">

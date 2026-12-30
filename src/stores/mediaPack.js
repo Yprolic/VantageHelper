@@ -8,6 +8,7 @@ import {
   pickAndImportMediaPackDir,
   pickAndImportMediaPackZip,
   removeInstalledMediaPack,
+  resolveWebMediaBlobUrl,
   tauriConvertFileSrc,
   verifyInstalledMediaPack,
 } from '../platform/index.js';
@@ -26,10 +27,12 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
   const simulatedMissing = ref(readSimulatedPackMode() === 'missing');
   const native = computed(() => isTauri() || simulatedMissing.value);
   const canPickDirectory = computed(() => isTauri() && !isAndroidRuntime());
+  const canVerify = computed(() => isTauri());
 
   const status = ref({
-    ready: !isTauri() && !simulatedMissing.value,
-    state: isTauri() ? 'checking' : simulatedMissing.value ? 'missing' : 'web',
+    ready: false,
+    state: 'checking',
+    source: isTauri() ? 'native' : 'checking',
     packVersion: null,
     schemaVersion: null,
     rootSha256: null,
@@ -40,7 +43,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     totalBytes: 0,
     installDir: '',
     platform: isTauri() ? 'native' : 'web',
-    bundledAvailable: !isTauri() && !simulatedMissing.value,
+    bundledAvailable: false,
     error: null,
   });
 
@@ -59,6 +62,17 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     });
   });
 
+  const requiresPack = computed(() => {
+    if (simulatedMissing.value) return true;
+    return status.value.state !== 'checking' && !available.value;
+  });
+
+  const modalVisible = computed(() => modalOpen.value || requiresPack.value);
+
+  const canManage = computed(
+    () => isTauri() || simulatedMissing.value || status.value.source === 'web-idb' || !available.value,
+  );
+
   function resolveAsset(relPath) {
     void versionTick.value;
     if (simulatedMissing.value) return '';
@@ -66,6 +80,10 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
       isTauri: isTauri(),
       packStatus: status.value,
       convertFileSrc: tauriConvertFileSrc,
+      resolveWebAsset: (norm) =>
+        resolveWebMediaBlobUrl(norm, () => {
+          versionTick.value++;
+        }),
     });
   }
 
@@ -75,6 +93,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
         ...status.value,
         ready: false,
         state: 'missing',
+        source: 'none',
         bundledAvailable: false,
         error: null,
       };
@@ -88,16 +107,19 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
       return next;
     } catch (err) {
       lastError.value = String(err?.message || err);
+      status.value = {
+        ...status.value,
+        ready: false,
+        state: 'missing',
+        bundledAvailable: false,
+        error: lastError.value,
+      };
       return status.value;
     }
   }
 
   async function importZip() {
     if (busy.value) return null;
-    if (simulatedMissing.value) {
-      lastError.value = '当前为浏览器降级预览模式，请在桌面/Android 客户端中导入 .zip 资源包';
-      return null;
-    }
     busy.value = true;
     busyAction.value = 'import';
     lastError.value = '';
@@ -118,8 +140,12 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
         return { cancelled: true };
       }
       if (res?.status) {
+        simulatedMissing.value = false;
         status.value = res.status;
         versionTick.value++;
+        if (res.status.ready) {
+          modalOpen.value = false;
+        }
       }
       return { cancelled: false, status: status.value };
     } catch (err) {
@@ -154,8 +180,12 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
         return { cancelled: true };
       }
       if (res?.status) {
+        simulatedMissing.value = false;
         status.value = res.status;
         versionTick.value++;
+        if (res.status.ready) {
+          modalOpen.value = false;
+        }
       }
       return { cancelled: false, status: status.value };
     } catch (err) {
@@ -189,7 +219,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
   }
 
   async function remove() {
-    if (busy.value || !isTauri()) return null;
+    if (busy.value) return null;
     busy.value = true;
     busyAction.value = 'remove';
     lastError.value = '';
@@ -213,7 +243,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
   }
 
   function closeModal() {
-    if (busy.value) return;
+    if (busy.value || requiresPack.value) return;
     modalOpen.value = false;
   }
 
@@ -221,12 +251,16 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     native,
     simulatedMissing,
     canPickDirectory,
+    canVerify,
+    canManage,
     status,
     busy,
     busyAction,
     progress,
     lastError,
     modalOpen,
+    requiresPack,
+    modalVisible,
     versionTick,
     available,
     resolveAsset,

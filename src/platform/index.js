@@ -9,6 +9,15 @@ import {
   normalizeMediaRelPath,
   resolveMediaAssetUrl,
 } from '../core/mediaAssets.js';
+import {
+  getWebMediaBlobUrlAsync,
+  getWebMediaPackStatus,
+  importWebMediaPackZipFile,
+  removeWebMediaPack,
+  resolveWebMediaBlobUrl,
+} from './webMediaPack.js';
+
+export { resolveWebMediaBlobUrl };
 
 export function isTauri() {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
@@ -62,22 +71,7 @@ export async function probeBundledMediaPack() {
 
 export async function getMediaPackStatus() {
   if (!isTauri()) {
-    return {
-      ready: true,
-      state: 'web',
-      packVersion: null,
-      schemaVersion: null,
-      rootSha256: null,
-      cards: 0,
-      thumbs: 0,
-      pdfs: 0,
-      totalFiles: 0,
-      totalBytes: 0,
-      installDir: '',
-      platform: 'web',
-      bundledAvailable: true,
-      error: null,
-    };
+    return getWebMediaPackStatus();
   }
   const { invoke } = await import('@tauri-apps/api/core');
   const status = await invoke('media_pack_status');
@@ -101,9 +95,39 @@ export async function verifyInstalledMediaPack() {
   };
 }
 
+function pickBrowserZipFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.zip,application/zip';
+    let settled = false;
+    const finish = (file) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('focus', onFocusBack);
+      resolve(file || null);
+    };
+    const onFocusBack = () => {
+      setTimeout(() => {
+        if (!settled) finish(input.files?.[0] || null);
+      }, 300);
+    };
+    input.onchange = () => finish(input.files?.[0] || null);
+    input.oncancel = () => finish(null);
+    window.addEventListener('focus', onFocusBack, { once: true });
+    input.click();
+  });
+}
+
 export async function pickAndImportMediaPackZip(onProgress = null) {
   if (!isTauri()) {
-    throw new Error('仅原生客户端支持导入离线资源包');
+    const file = await pickBrowserZipFile();
+    if (!file) return { cancelled: true, status: null };
+    const status = await importWebMediaPackZipFile(file, onProgress);
+    return {
+      cancelled: false,
+      status,
+    };
   }
   const [{ open }, { Channel, invoke }] = await Promise.all([
     import('@tauri-apps/plugin-dialog'),
@@ -165,7 +189,7 @@ export async function pickAndImportMediaPackDir(onProgress = null) {
 }
 
 export async function removeInstalledMediaPack() {
-  if (!isTauri()) return getMediaPackStatus();
+  if (!isTauri()) return removeWebMediaPack();
   const { invoke } = await import('@tauri-apps/api/core');
   const status = await invoke('remove_media_pack');
   const bundledAvailable = await probeBundledMediaPack();
@@ -236,6 +260,17 @@ export async function pickJsonFile() {
 export function openPdfDocument(pdfRelPath, page = 1, { packStatus = null, openExternally = false } = {}) {
   const safePage = Number.isSafeInteger(Number(page)) && Number(page) > 0 ? Number(page) : 1;
   if (!isTauri()) {
+    if (packStatus?.source === 'web-idb' && packStatus?.ready) {
+      return getWebMediaBlobUrlAsync(pdfRelPath).then((blobUrl) => {
+        if (!blobUrl) return { ok: false, reason: 'missing_pack' };
+        const url = `${blobUrl}#page=${safePage}`;
+        window.open(url, '_blank', 'noopener');
+        return { ok: true, mode: 'web-idb', url };
+      });
+    }
+    if (packStatus && !packStatus.ready && !packStatus.bundledAvailable) {
+      return Promise.resolve({ ok: false, reason: 'missing_pack' });
+    }
     const url = `${assetUrl(pdfRelPath)}#page=${safePage}`;
     window.open(url, '_blank', 'noopener');
     return { ok: true, mode: 'web', url };

@@ -17,12 +17,26 @@ const progressPercent = computed(() => {
   return p.stage === 'done' ? 100 : 0;
 });
 
+const PACK_DOWNLOAD_URL = 'https://pan.baidu.com/s/1mtZs6bWE6xbP5t_Xb8X9Vw?pwd=4khc';
+const PACK_DOWNLOAD_PWD = '4khc';
+
 const statusBadgeText = computed(() => {
   if (st.value.ready) return `已就绪 · v${st.value.packVersion || '1'}`;
   if (st.value.bundledAvailable) return '已内置资源';
   if (st.value.state === 'corrupted') return '资源包不完整';
-  return '未导入（轻量模式）';
+  if (mediaPack.requiresPack) return '必须导入';
+  return '未导入';
 });
+
+async function copyDownloadInfo() {
+  const text = `vantage-assets-v1.zip 百度网盘：${PACK_DOWNLOAD_URL} 提取码：${PACK_DOWNLOAD_PWD}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    game.toast('已复制网盘链接与提取码');
+  } catch {
+    game.toast(`提取码：${PACK_DOWNLOAD_PWD}`);
+  }
+}
 
 async function handleImportZip() {
   const res = await mediaPack.importZip();
@@ -57,22 +71,28 @@ async function handleRemove() {
 </script>
 
 <template>
-  <div v-if="mediaPack.modalOpen" class="pack-modal-backdrop" @click.self="mediaPack.closeModal()">
+  <div
+    v-if="mediaPack.modalVisible"
+    class="pack-modal-backdrop"
+    :class="{ blocking: mediaPack.requiresPack }"
+    @click.self="!mediaPack.requiresPack && mediaPack.closeModal()"
+  >
     <section class="pack-modal-card" role="dialog" aria-modal="true" aria-label="离线资源包管理">
       <div class="row" style="justify-content: space-between; margin-bottom: 10px">
         <div class="row" style="gap: 8px">
-          <h3 class="pack-title">离线资源包</h3>
+          <h3 class="pack-title">{{ mediaPack.requiresPack ? '请先导入离线资源包' : '离线资源包' }}</h3>
           <span
             class="status-pill"
             :class="{
               ok: st.ready || st.bundledAvailable,
-              warn: st.state === 'corrupted',
+              warn: st.state === 'corrupted' || mediaPack.requiresPack,
             }"
           >
             {{ statusBadgeText }}
           </span>
         </div>
         <button
+          v-if="!mediaPack.requiresPack"
           type="button"
           class="ghost tiny-btn"
           :disabled="mediaPack.busy"
@@ -83,11 +103,38 @@ async function handleRemove() {
         </button>
       </div>
 
-      <p class="pack-desc">
-        故事书文本、等高线拓扑地图与对局存档已随客户端内置，未导入资源包也可正常查书探索。
-        导入一次 <code>vantage-assets-v1.zip</code> 即可解锁全部高清地点卡图与原书 PDF 校对；
-        后续覆盖升级客户端会自动保留并复用已导入的资源包。
+      <p v-if="mediaPack.requiresPack" class="pack-desc">
+        当前未检测到卡图与原书 PDF 资源。请先下载并导入独立离线资源包
+        <code>vantage-assets-v1.zip</code>，导入完成后即可开始游玩；一次导入后会在本地持久化保存，后续升级无需重复导入。
       </p>
+      <p v-else class="pack-desc">
+        离线资源包包含全部高清地点卡图、缩略图与原书 PDF 校对文件。导入一次
+        <code>vantage-assets-v1.zip</code> 后会在本地持久化保存，后续覆盖升级自动复用。
+      </p>
+
+      <!-- Download Guide (shown when pack not ready) -->
+      <div v-if="!st.ready && !st.bundledAvailable" class="pack-download-box">
+        <div class="download-head">
+          <strong>获取离线资源包</strong>
+          <span class="download-meta">vantage-assets-v1.zip · 约 417 MB</span>
+        </div>
+        <div class="download-info">
+          <span>百度网盘提取码：<code>{{ PACK_DOWNLOAD_PWD }}</code></span>
+        </div>
+        <div class="row" style="gap: 8px; margin-top: 8px">
+          <a
+            :href="PACK_DOWNLOAD_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="download-link-btn"
+          >
+            前往百度网盘下载
+          </a>
+          <button type="button" class="ghost tiny-copy-btn" @click="copyDownloadInfo">
+            复制链接与提取码
+          </button>
+        </div>
+      </div>
 
       <!-- Ready Summary -->
       <div v-if="st.ready" class="pack-summary">
@@ -160,6 +207,7 @@ async function handleRemove() {
 
         <div v-if="st.ready" class="row" style="margin-top: 2px">
           <button
+            v-if="mediaPack.canVerify"
             type="button"
             class="ghost"
             style="flex: 1"
@@ -171,6 +219,7 @@ async function handleRemove() {
           <button
             type="button"
             class="ghost danger"
+            :style="{ flex: mediaPack.canVerify ? undefined : 1 }"
             :disabled="mediaPack.busy"
             @click="handleRemove"
           >
@@ -353,6 +402,73 @@ async function handleRemove() {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.pack-modal-backdrop.blocking {
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.pack-download-box {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--shade);
+  border: 1px solid var(--border);
+}
+
+.download-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.download-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.download-info {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.download-info code {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.download-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.download-link-btn:hover {
+  border-color: var(--ink);
+}
+
+.tiny-copy-btn {
+  font-size: 12.5px;
+  padding: 6px 10px;
 }
 
 .full-btn {

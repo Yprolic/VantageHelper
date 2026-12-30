@@ -1,70 +1,127 @@
-# 万境奇旅 · Vantage
+# 万境奇旅 · VantageHelper
 
-使用 Node.js 22+、Bun 1.5 和 Vue 3。开发时运行 `bun run dev`。本地生产预览运行以下命令。
+> **免责声明 / Disclaimer**
+>
+> 本项目仅作为实体桌游《万境奇旅 / Vantage》的**个人离线辅助程序**（用于故事书查阅、对局记录、星图轨迹与原书校对），**不包含也无法替代实体桌游本体**。
+> 原桌游名称、规则、美术素材、故事书文本及相关知识产权均归原作者与发行方所有。请支持正版实体桌游；本项目及配套资源包仅供已拥有实体桌游的玩家个人学习与离线辅助使用，严禁任何形式的商业用途或二次售卖。
+
+> **开发状态提示**
+>
+> - 本项目**仍在持续开发中**，功能与界面会随实玩反馈继续迭代。
+> - **Android（安卓）客户端目前不可用**（暂未完成移动端适配与打包验证，请勿下载安装）。
+> - **PC 客户端与 Web 端均需导入独立离线资源包后才能正常游玩**：若启动时未检测到本地资源，程序会直接弹出强引导要求导入资源包。
+
+---
+
+## 1. 下载离线资源包（必选）
+
+PC 客户端与 Web 轻量部署均不包含卡图与原书 PDF，首次使用前请先下载离线资源包 `vantage-assets-v1.zip`（约 417 MB，含 1,713 张高清卡图、1,713 张缩略图、10 本原书 PDF 与 SHA-256 校验清单）：
+
+- **文件名**：`vantage-assets-v1.zip`
+- **百度网盘链接**：https://pan.baidu.com/s/1mtZs6bWE6xbP5t_Xb8X9Vw?pwd=4khc
+- **提取码**：`4khc`
+- **ZIP SHA-256**：`e46462acb7e4e7b4b9714252b0c7e927acce9f3b216463ed68cc4df02f3a4cfe`
+
+> 一次导入后资源会持久化保存在本地（PC 存在应用数据目录，Web 存在浏览器 IndexedDB），后续覆盖升级客户端或刷新网页均自动复用，无需重复导入。
+
+---
+
+## 2. 安装、下载与部署方式
+
+### 方式一：PC（Windows）客户端（推荐）
+
+1. 前往本仓库 **GitHub Releases** 页面，下载最新版本的 Windows 安装包（`.exe` / `.msi`）。
+2. 双击安装并启动 **VantageHelper**。
+3. 首次打开时会自动弹出「请先导入离线资源包」强引导窗口，点击 **「选择离线资源包 (.zip) 导入」** 并选中刚下载的 `vantage-assets-v1.zip`（或已解压目录），等待校验导入完成即可开始游玩。
+
+### 方式二：Web 端（自部署 / 局域网 / 静态托管）
+
+Web 端支持以下两种资源加载方式：
+
+#### A. 纯静态部署 + 浏览器直接导入（零服务端配置）
+
+适合部署到 GitHub Pages、Cloudflare Pages、Vercel 或任意静态文件服务器：
 
 ~~~sh
+bun install --frozen-lockfile
+bun run build
+~~~
+
+将生成的 `dist/` 目录发布到静态托管服务，打开网页后会自动弹出强引导窗口，选择本地的 `vantage-assets-v1.zip` 导入到浏览器本地存储（IndexedDB）即可离线游玩。
+
+#### B. 本地 / NAS 局域网运行（支持服务端直挂免导入）
+
+需要 Node.js 22+ 与 Bun 1.5+：
+
+~~~sh
+git clone https://github.com/Yprolic/VantageHelper.git
+cd VantageHelper
 bun install --frozen-lockfile
 bun run build
 bun run start
 ~~~
 
-打开 <http://127.0.0.1:8765>。可用 PORT 更换端口。服务优先读取 TTS_PACK_DIR，其次是 dist/tts_pack，最后是仓库内的 tts_pack。
+默认监听 `http://127.0.0.1:8765`（可通过环境变量 `HOST=0.0.0.0 PORT=8765` 对局域网开放）。
 
-## 操作
+- 若未在服务端放置资源文件，浏览器打开页面后直接按强引导导入 `vantage-assets-v1.zip` 即可。
+- 若希望局域网内多台设备免导入直接使用，可将 `vantage-assets-v1.zip` 解压到仓库内的 `tts_pack/` 目录（或通过 `TTS_PACK_DIR=/path/to/tts_pack` 指定路径）后再启动服务。服务优先级为：`TTS_PACK_DIR` > `dist/tts_pack` > 仓库内 `tts_pack`。
 
-- 初次进入默认 Solo。从故事书的 000 进入 001，再选择逃生舱。也可在故事书或地图检索栏输入 002 或 0002，直接进入同一张参考卡。
-- 在桌面掷两颗技能骰，分别点选对应图标。顺序不限，同面可以保留或重掷，点选其他图标即可改选。选齐只显示对应结果，点击「一键降落」才记入地图与日志。已登记位置的玩家可查阅参考卡，重新开局请新建对局。
-- 参考卡不计入地图。可随时按书目和编号查阅条目，或点击「校对原书」直达对应 PDF 页码。
-- 实际到达后自动展示完整地点牌。点地图空白处、按 Esc 或操作右栏可收至左下角。小窗可重看或折叠，下一次到达时重新展开。
-- 点击地图上从当前位置可直达的虚线编号，或使用底栏和「四向离开」。数字方向先显示公开编号和 1 费移动，确认才记入对局。星号方向须查离开故事书。费用条显示抵扣前的挑战骰数量，实际按剩余费用投骰。
-- 拖动平移，滚轮或双指缩放。点击百分比在总览与常规视图间切换。⌘K / Ctrl K 检索已探索的地点、大区、便签和标签。点击已踏足地点可看原图、编辑跨局便签和规划路线。
-- 仅本局与跨局叠加按各自的已知信息显示。费用不明的路径按 4 估算，默认排除一次性剧情跳转。仅在实际执行行动后揭示并登记结果。
-- 对局保存在当前浏览器和站点的本地存储，跨浏览器或更换端口前请导出 JSON。导入会替换本机数据。撤销按当前对局日志倒序执行。
+### 方式三：Android（安卓）
 
-## 验证与生成
+- **当前不可用（开发中）**，暂不建议自行构建或安装 APK。
 
-~~~sh
-bun run test
-bun run data
-bun run build:bundle
-bun run build:bundle:lite
-bun run smoke
-~~~
+---
 
-smoke 使用已安装的 Chrome、独立临时浏览器配置和随机本地端口验证当前 dist。已有数据可直接使用。重建需要 Python 3.9+ 和完整资源包，可用 TTS_PACK_DIR 指定根目录。数据入口依次执行元数据转换、按 UID 校验并合入 OCR 快照、引用提取、勘误和地图布局，在所有步骤通过后更新 public/data/app-data.json。保留原始 UID 以兼容存档。
+## 3. 使用说明
 
-### 可选的 OCR 快照更新
+- **开局流程**：初次进入默认 Solo。从故事书的 `000` 进入 `001` 选择逃生舱，也可在故事书或地图检索栏输入 `002` 或 `0002` 直接查阅参考卡。在桌面掷两颗技能骰后点选对应图标，选齐后点击「一键降落」记入地图与日志。
+- **故事书与校对**：参考卡不计入地图，可随时按书目和编号查阅条目，或点击「校对原书」直达对应 PDF 页码。
+- **地点牌查看**：实际到达后自动展示完整地点牌；点地图空白处、按 `Esc` 或操作右栏可收至左下角，小窗支持重看或折叠。
+- **四向移动**：点击地图上可直达的虚线编号，或使用底栏「四向离开」。数字方向先确认公开编号与 1 费移动；星号方向须查阅离开故事书。
+- **地图与标记**：拖动平移，滚轮或双指缩放；点击百分比在总览与常规视图间切换；`⌘K / Ctrl+K` 检索已探索地点、区域、印章和便签；点击已踏足地点可看原图、记录区域（A–P）、添加印章/便签与规划路线。
+- **存档与备份**：对局保存在当前客户端或浏览器本地存储中，跨设备或清理浏览器数据前请在「对局」面板导出 JSON 备份。
 
-日常运行 `bun run data` 直接读取 `data/ocr-rebuilt-stories.json`。八本书共 7,165 条记录，另有一条非 PDF 记录。页码从 1 开始，`ocr_exact` 来自识别对齐，`existing` 沿用已校对页码，`inferred` 仅作邻页定位。原书可能同时展示其他条目。
+---
 
-重新识别需要 macOS、Swift、Poppler 的 pdfimages 和仓内完整 tts_pack。投票脚本通过 Git 读取固定的 Stage 1 基线（228d1d0），浅克隆需先补齐该提交。以下命令在仓库根目录执行，识别图片和中间文件只写入已忽略的 tmp/ocr。
+## 4. 开发、验证与资源打包
+
+使用 Node.js 22+、Bun 1.5、Vue 3 与 Tauri v2：
 
 ~~~sh
-python3 -m venv tmp/ocr-env
-tmp/ocr-env/bin/python -m pip install rapidocr-onnxruntime==1.4.4 onnxruntime==1.32.0 numpy==2.4.6 opencv-python==4.14.0.94
-tmp/ocr-env/bin/python scripts/ocr/run_full_ocr.py
-tmp/ocr-env/bin/python scripts/ocr/build_rebuilt_stories.py
+bun run dev                 # 开发热更新
+bun run test                # 运行单元测试
+bun run data                # 从元数据与 OCR 快照重建 public/data/app-data.json
+bun run smoke               # Chrome 端到端冒烟验证
 ~~~
 
-不同系统版本的 Vision 输出和运行耗时可能变化。核对汇总指标后，将 tmp/ocr/ocr-rebuilt-stories.json 复制到 data/，再执行 `bun run data` 和 `bun run test`。
+### 独立离线资源包打包与校验
 
-Tauri v2 通过 `beforeBuildCommand`（`bun run build:tauri`）先运行 Vite，再按 `BUNDLE_MODE` 准备可选静态资源：
-
-- `BUNDLE_MODE=none`（**默认，GitHub Release 轻量客户端**）：仅内置程序与 `data/app-data.json`，不打入 `cards/`、`thumbs/` 与 `assets/*.pdf`，安装包大幅瘦身；首次使用时在客户端内导入独立离线资源包，后续覆盖升级客户端自动保留并复用。
-- `BUNDLE_MODE=full`（`bun run build:bundle`）：本地离线全量包，附带高清卡图、缩略图与原书 PDF。
-- `BUNDLE_MODE=lite`（`bun run build:bundle:lite`）：本地精简离线包，仅附带缩略图与原书 PDF。
-
-### 独立离线静态资源包（仅素材变更时重打）
-
-静态重资源（`cards/`、`thumbs/`、`assets/*.pdf` 与含 SHA-256 清单的 `manifest.json`）独立打包到被 `.gitignore` 忽略的 `release-artifacts/`，适合通过网盘分发：
+静态重资源（`cards/`、`thumbs/`、`assets/*.pdf` 与 SHA-256 `manifest.json`）独立输出到 `.gitignore` 忽略的 `release-artifacts/`：
 
 ~~~sh
 bun run pack:assets
 node scripts/pack-assets.mjs --verify=release-artifacts/vantage-assets-v1.zip
 ~~~
 
-原生构建还需要 Rust 及相应平台的开发工具。
+### 本地构建 Tauri 原生客户端
+
+需要安装 Rust 与对应平台构建工具链。Tauri v2 通过 `beforeBuildCommand`（`bun run build:tauri`）先运行 Vite，再按 `BUNDLE_MODE` 决定是否内置静态资源：
+
+- `BUNDLE_MODE=none`（默认，轻量客户端，启动后引导导入离线资源包）
+- `BUNDLE_MODE=full`（`bun run build:bundle`，本地全量离线包）
+- `BUNDLE_MODE=lite`（`bun run build:bundle:lite`，本地精简离线包，仅缩略图与 PDF）
 
 ~~~sh
 bun run tauri build
+~~~
+
+### 可选：OCR 快照重建
+
+日常运行 `bun run data` 直接读取 `data/ocr-rebuilt-stories.json`（八本书共 7,165 条记录，另有一条非 PDF 记录）。如需重新识别（需 macOS、Swift、Poppler `pdfimages` 与完整 `tts_pack`）：
+
+~~~sh
+python3 -m venv tmp/ocr-env
+tmp/ocr-env/bin/python -m pip install rapidocr-onnxruntime==1.4.4 onnxruntime==1.32.0 numpy==2.4.6 opencv-python==4.14.0.94
+tmp/ocr-env/bin/python scripts/ocr/run_full_ocr.py
+tmp/ocr-env/bin/python scripts/ocr/build_rebuilt_stories.py
 ~~~

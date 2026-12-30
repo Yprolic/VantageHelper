@@ -89,7 +89,7 @@ export const useGameStore = defineStore('game', () => {
       document.documentElement.dataset.theme = theme.value;
       ready.value = true;
       bump();
-      useMediaPackStore().refresh();
+      await useMediaPackStore().refresh();
     } catch (err) {
       loadError.value = String(err?.message || err);
     }
@@ -900,7 +900,7 @@ export const useGameStore = defineStore('game', () => {
     page = Number.isSafeInteger(Number(page)) && Number(page) > 0 ? Number(page) : 1;
     if (!pdf?.pdf) return toast('未找到对应的 PDF 资源');
     const mediaPack = useMediaPackStore();
-    if (mediaPack.native && !mediaPack.available) {
+    if (!mediaPack.available) {
       toast('尚未导入离线资源包，请先导入以查看原书 PDF');
       mediaPack.openModal();
       return;

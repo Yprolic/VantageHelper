@@ -159,9 +159,15 @@ export function resolveMediaAssetUrl(relPath, env = {}) {
   const norm = normalizeMediaRelPath(relPath);
   if (!norm) return '';
 
-  const { isTauri = false, packStatus = null, convertFileSrc = null } = env;
+  const { isTauri = false, packStatus = null, convertFileSrc = null, resolveWebAsset = null } = env;
 
   if (!isTauri) {
+    if (packStatus?.source === 'web-idb' && packStatus?.ready) {
+      return typeof resolveWebAsset === 'function' ? resolveWebAsset(norm) || '' : '';
+    }
+    if (packStatus && !packStatus.ready && !packStatus.bundledAvailable) {
+      return '';
+    }
     return `/tts_pack/${norm}`;
   }
 
@@ -187,7 +193,10 @@ export function resolveMediaAssetUrl(relPath, env = {}) {
  * Determine whether media assets are currently available for display.
  */
 export function isMediaAvailable(env = {}) {
-  if (!env.isTauri) return true;
+  if (!env.isTauri) {
+    if (!env.packStatus) return true;
+    return Boolean(env.packStatus.ready || env.packStatus.bundledAvailable);
+  }
   return Boolean(env.packStatus?.ready || env.packStatus?.bundledAvailable);
 }
 

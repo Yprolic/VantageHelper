@@ -224,11 +224,89 @@ test('game.openPdf degrades gracefully and opens MediaPackModal when native pack
   await game.init();
 
   assert.equal(mediaPack.available, false);
+  assert.equal(mediaPack.requiresPack, true);
+  assert.equal(mediaPack.modalVisible, true);
   assert.equal(mediaPack.resolveAsset('cards/0008.jpg'), '');
   assert.equal(mediaPack.modalOpen, false);
+
+  // Strong gate: closeModal must not dismiss while pack is missing
+  mediaPack.closeModal();
+  assert.equal(mediaPack.modalVisible, true);
 
   game.openPdf('world', 1);
   assert.equal(opened.length, 0);
   assert.equal(mediaPack.modalOpen, true);
   assert.match(game.toastMessage, /离线资源包/);
+});
+
+test('Web mode detects missing /tts_pack/ on startup and enforces mandatory import gate', async (t) => {
+  const mocks = {
+    localStorage: new MemoryStorage(),
+    sessionStorage: new MemoryStorage(),
+    document: { documentElement: { dataset: {} } },
+    window: {
+      location: { search: '' },
+      confirm: () => true,
+      open: () => {},
+    },
+    fetch: async (url) => {
+      if (String(url).includes('/tts_pack/')) {
+        return { ok: false, status: 404, headers: { get: () => 'text/plain' } };
+      }
+      return { ok: true, status: 200, json: async () => rawAppData };
+    },
+  };
+  for (const [key, value] of Object.entries(mocks)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => (original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]));
+  }
+
+  setActivePinia(createPinia());
+  const game = useGameStore();
+  const mediaPack = useMediaPackStore();
+  await game.init();
+
+  assert.equal(mediaPack.status.state, 'missing');
+  assert.equal(mediaPack.available, false);
+  assert.equal(mediaPack.requiresPack, true);
+  assert.equal(mediaPack.modalVisible, true);
+  assert.equal(mediaPack.resolveAsset('cards/0008.jpg'), '');
+  mediaPack.closeModal();
+  assert.equal(mediaPack.modalVisible, true);
+});
+
+test('Web mode allows normal play without gate when server hosts /tts_pack/', async (t) => {
+  const mocks = {
+    localStorage: new MemoryStorage(),
+    sessionStorage: new MemoryStorage(),
+    document: { documentElement: { dataset: {} } },
+    window: {
+      location: { search: '' },
+      confirm: () => true,
+      open: () => {},
+    },
+    fetch: async (url) => {
+      if (String(url).includes('/tts_pack/')) {
+        return { ok: true, status: 200, headers: { get: () => 'image/jpeg' } };
+      }
+      return { ok: true, status: 200, json: async () => rawAppData };
+    },
+  };
+  for (const [key, value] of Object.entries(mocks)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => (original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]));
+  }
+
+  setActivePinia(createPinia());
+  const game = useGameStore();
+  const mediaPack = useMediaPackStore();
+  await game.init();
+
+  assert.equal(mediaPack.status.state, 'web');
+  assert.equal(mediaPack.available, true);
+  assert.equal(mediaPack.requiresPack, false);
+  assert.equal(mediaPack.modalVisible, false);
+  assert.equal(mediaPack.resolveAsset('cards/0008.jpg'), '/tts_pack/cards/0008.jpg');
 });
