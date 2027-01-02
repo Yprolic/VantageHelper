@@ -41,7 +41,7 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
       data-testid="mobile-tab-book"
       @click="mobile.switchPlayTab('book')"
     >
-      <span class="tab-fab">
+      <span class="tab-fab tab-book-fab">
         <img :src="bookIcon" alt="" />
       </span>
       <span class="tab-label">读书</span>
@@ -74,18 +74,21 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
   grid-template-columns: 1fr 1.18fr 1fr;
   align-items: end;
   background: var(--mobile-bar-bg, #f3edde);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid rgba(144, 116, 77, 0.12);
   padding: 5px 10px max(8px, env(safe-area-inset-bottom));
-  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 -4px 14px rgba(77, 60, 40, 0.05);
 }
 
 :root[data-theme='light'] .mobile-tab-bar {
   --mobile-bar-bg: #f8fbff;
+  border-top-color: rgba(127, 151, 185, 0.14);
+  box-shadow: 0 -4px 14px rgba(20, 53, 97, 0.05);
 }
 
 :root[data-theme='dark'] .mobile-tab-bar {
   --mobile-bar-bg: #111b33;
-  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.42);
+  border-top-color: rgba(162, 202, 250, 0.1);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.36);
 }
 
 .tab-btn {
@@ -117,7 +120,7 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
   height: 28px;
   border-radius: 9px;
   overflow: hidden;
-  border: 1.5px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--border) 75%, transparent);
   background: var(--card);
   transition: transform 0.16s ease, border-color 0.16s ease;
 }
@@ -125,7 +128,7 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
 .tab-btn.active .tab-ico {
   border-color: var(--ink);
   transform: translateY(-1px);
-  box-shadow: 0 3px 8px color-mix(in srgb, var(--ink) 22%, transparent);
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--ink) 20%, transparent);
 }
 
 .tab-ico img {
@@ -139,40 +142,41 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
   position: relative;
 }
 
-.tab-fab {
-  width: 52px;
-  height: 52px;
-  margin-top: -18px;
+/* Converged 10-12px protrusion so upper deck buttons always keep >=8px clear gap */
+.tab-book-fab {
+  width: 48px;
+  height: 48px;
+  margin-top: -12px;
   border-radius: 999px;
   overflow: hidden;
   border: 3px solid var(--mobile-bar-bg, #f3edde);
   background: #0e444a;
   box-shadow:
-    0 6px 16px rgba(14, 68, 74, 0.36),
+    0 5px 14px rgba(14, 68, 74, 0.28),
     0 0 0 1.5px rgba(197, 155, 56, 0.55);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
-:root[data-theme='dark'] .tab-fab {
+:root[data-theme='dark'] .tab-book-fab {
   box-shadow:
-    0 8px 20px rgba(0, 0, 0, 0.55),
-    0 0 0 1.5px rgba(252, 211, 77, 0.58);
+    0 6px 18px rgba(0, 0, 0, 0.5),
+    0 0 0 1.5px rgba(223, 183, 83, 0.58);
 }
 
-.center-tab.active .tab-fab {
-  transform: translateY(-2px) scale(1.03);
+.center-tab.active .tab-book-fab {
+  transform: translateY(-1px) scale(1.02);
   box-shadow:
-    0 8px 20px rgba(14, 68, 74, 0.42),
+    0 6px 16px rgba(14, 68, 74, 0.34),
     0 0 0 2px #c59b38;
 }
 
-:root[data-theme='dark'] .center-tab.active .tab-fab {
+:root[data-theme='dark'] .center-tab.active .tab-book-fab {
   box-shadow:
-    0 8px 22px rgba(56, 189, 248, 0.28),
-    0 0 0 2px #fcd34d;
+    0 7px 20px rgba(56, 189, 248, 0.24),
+    0 0 0 2px #dfb753;
 }
 
-.tab-fab img {
+.tab-book-fab img {
   width: 100%;
   height: 100%;
   object-fit: cover;

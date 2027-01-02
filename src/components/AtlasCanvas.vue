@@ -711,7 +711,14 @@ onMounted(() => {
   if (wrapEl.value) resizeObserver.observe(wrapEl.value);
   rebuildLayout();
   resize();
-  if (store.currentLocId != null) flyToNode(store.currentLocId, 1, true);
+  if (store.isBrowseMode) {
+    const target =
+      (store.currentLocId != null && idsMap.has(store.currentLocId) ? store.currentLocId : null) ??
+      store.graph.nodes.find(explored)?.id;
+    if (target != null) flyToNode(target, 0.85, true);
+  } else if (store.currentLocId != null) {
+    flyToNode(store.currentLocId, 1, true);
+  }
 });
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();

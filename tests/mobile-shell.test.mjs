@@ -265,10 +265,14 @@ test('5 Nano Banana WebP mobile icons exist, stay lightweight, and mobile source
     assert.ok(st.size > 500 && st.size < 35 * 1024, `${file} size out of range: ${st.size}`);
   }
 
+  const forbiddenSymbols = ['↶', '📖', '☀', '⤢', '⌂', '⌖', '🖼', '⏸', '▶', '⏱', '✦', '♥', '★', '△'];
   const mobileDir = new URL('../src/components/mobile/', import.meta.url);
   for (const name of readdirSync(mobileDir)) {
     if (!name.endsWith('.vue')) continue;
     const src = readFileSync(new URL(name, mobileDir), 'utf8');
     assert.ok(!src.includes('大区'), `unexpected 大区 in mobile/${name}`);
+    for (const sym of forbiddenSymbols) {
+      assert.ok(!src.includes(sym), `unexpected Unicode symbol/emoji "${sym}" in mobile/${name}`);
+    }
   }
 });

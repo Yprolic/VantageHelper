@@ -1,24 +1,24 @@
 :root {
-  --bg: #f6f1e5;
-  --page: #faf6ec;
-  --card: #fffcf4;
-  --glass: rgba(255, 250, 240, 0.86);
+  --bg: #f5efe2;
+  --page: #f3edde;
+  --card: #fffbf2;
+  --glass: rgba(255, 251, 242, 0.9);
   --text: #4d3c28;
-  --ink: #134e4a;
-  --muted: #806c50;
-  --border: rgba(144, 116, 77, 0.3);
-  --shadow: 0 3px 10px rgba(95, 71, 38, 0.16), 0 1px 2px rgba(95, 71, 38, 0.1);
+  --ink: #0e444a;
+  --muted: #7c674c;
+  --border: rgba(144, 116, 77, 0.24);
+  --shadow: 0 3px 10px rgba(95, 71, 38, 0.12), 0 1px 2px rgba(95, 71, 38, 0.08);
   --accent: #81623e;
-  --shade: rgba(121, 72, 31, 0.06);
+  --shade: rgba(144, 116, 77, 0.08);
 
-  /* 6 Skill Semantic Colors */
-  --sk-move: #2563eb;
-  --sk-look: #9333ea;
-  --sk-engage: #ea580c;
-  --sk-help: #16a34a;
-  --sk-take: #ca8a04;
-  --sk-overpower: #dc2626;
-  --sk-depart: #0d9488;
+  /* 6 Skill Semantic Colors (calibrated to F1 Swiss 6-ribbon palette) */
+  --sk-move: #2b63b8;
+  --sk-look: #7d4fb2;
+  --sk-engage: #d66a2c;
+  --sk-help: #238a57;
+  --sk-take: #c59b38;
+  --sk-overpower: #c94a2a;
+  --sk-depart: #0e6f6b;
   --sk-secrets: #64748b;
 
   font: 14.5px/1.6 system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -54,12 +54,12 @@
   --accent: #38bdf8;
   --shade: rgba(6, 10, 19, 0.4);
 
-  --sk-move: #60a5fa;
-  --sk-look: #c084fc;
-  --sk-engage: #fb923c;
-  --sk-help: #4ade80;
-  --sk-take: #facc15;
-  --sk-overpower: #f87171;
+  --sk-move: #4a83db;
+  --sk-look: #9e70d4;
+  --sk-engage: #e8844a;
+  --sk-help: #38ac72;
+  --sk-take: #dfb753;
+  --sk-overpower: #e06546;
   --sk-depart: #2dd4bf;
   --sk-secrets: #94a3b8;
 }

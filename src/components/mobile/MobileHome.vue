@@ -5,6 +5,7 @@ import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { useMobileShell } from '@/composables/useMobileShell.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { dataUrl } from '@/platform/index.js';
+import MobileIcon from './MobileIcon.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -54,19 +55,19 @@ function pickSessionFromHistory(sessionId) {
 
 <template>
   <div class="mobile-home">
-    <!-- Ambient Contour Hero Background -->
+    <!-- Pure Warm Swiss Contour Hero -->
     <div class="home-hero">
       <svg class="contour-bg" viewBox="0 0 390 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <g fill="none" stroke="currentColor" stroke-width="1.15">
-          <ellipse cx="195" cy="180" rx="76" ry="52" opacity="0.22" />
-          <ellipse cx="195" cy="180" rx="118" ry="82" opacity="0.18" />
-          <ellipse cx="195" cy="180" rx="164" ry="116" opacity="0.14" />
-          <ellipse cx="195" cy="180" rx="212" ry="152" opacity="0.1" />
-          <path d="M-20 82 Q 95 36, 195 72 T 410 64" opacity="0.18" />
-          <path d="M-20 264 Q 112 298, 210 256 T 410 278" opacity="0.16" />
-          <circle cx="88" cy="108" r="3" fill="currentColor" opacity="0.32" />
-          <circle cx="312" cy="126" r="2.5" fill="currentColor" opacity="0.26" />
-          <circle cx="294" cy="242" r="3" fill="currentColor" opacity="0.22" />
+        <g fill="none" stroke="currentColor" stroke-width="1.1">
+          <ellipse cx="195" cy="182" rx="78" ry="54" opacity="0.22" />
+          <ellipse cx="195" cy="182" rx="120" ry="84" opacity="0.17" />
+          <ellipse cx="195" cy="182" rx="166" ry="118" opacity="0.13" />
+          <ellipse cx="195" cy="182" rx="214" ry="154" opacity="0.09" />
+          <path d="M-20 84 Q 95 40, 195 74 T 410 66" opacity="0.16" />
+          <path d="M-20 266 Q 112 298, 210 258 T 410 280" opacity="0.14" />
+          <circle cx="88" cy="110" r="2.8" fill="currentColor" opacity="0.28" />
+          <circle cx="312" cy="128" r="2.4" fill="currentColor" opacity="0.24" />
+          <circle cx="294" cy="244" r="2.8" fill="currentColor" opacity="0.2" />
         </g>
       </svg>
 
@@ -120,7 +121,10 @@ function pickSessionFromHistory(sessionId) {
           </strong>
           <span class="resume-clock">{{ elapsedText }}</span>
         </div>
-        <span class="resume-go">继续 →</span>
+        <span class="resume-go">
+          <span>继续</span>
+          <MobileIcon name="arrow-right" :size="14" />
+        </span>
       </button>
 
       <!-- Entry 1: New Adventure -->
@@ -137,7 +141,7 @@ function pickSessionFromHistory(sessionId) {
           <strong>新的冒险</strong>
           <span>进入竖屏开局指引 · 角色与双骰着陆</span>
         </div>
-        <span class="entry-arr" aria-hidden="true">→</span>
+        <MobileIcon name="arrow-right" :size="18" class="entry-arr" />
       </button>
 
       <!-- Entry 2: Browse Atlas Map -->
@@ -152,11 +156,9 @@ function pickSessionFromHistory(sessionId) {
         </div>
         <div class="entry-txt">
           <strong>浏览地图</strong>
-          <span>
-            全图鉴赏 · 已访 {{ store.globalVisitedCount }} 处地点与几何印章
-          </span>
+          <span>全图鉴赏 · 已访 {{ store.globalVisitedCount }} 处地点与几何印章</span>
         </div>
-        <span class="entry-arr" aria-hidden="true">→</span>
+        <MobileIcon name="arrow-right" :size="18" class="entry-arr" />
       </button>
 
       <!-- Bottom Light Footer Links -->
@@ -190,7 +192,9 @@ function pickSessionFromHistory(sessionId) {
         <div class="sheet-grab" />
         <div class="sheet-head">
           <strong>全部对局记录 ({{ store.sessions.length }})</strong>
-          <button type="button" class="sheet-close" aria-label="关闭" @click="mobile.closeHistorySheet()">×</button>
+          <button type="button" class="sheet-close" aria-label="关闭" @click="mobile.closeHistorySheet()">
+            <MobileIcon name="close" :size="16" />
+          </button>
         </div>
 
         <div v-if="store.sessions.length === 0" class="sheet-empty">暂无对局记录</div>
@@ -213,7 +217,7 @@ function pickSessionFromHistory(sessionId) {
                 已访 {{ s.visitedLocations?.length || 0 }} 处地点 · {{ s.players?.length || 1 }} 人
               </span>
             </div>
-            <span class="session-row-arr">→</span>
+            <MobileIcon name="chevron-right" :size="16" class="session-row-arr" />
           </button>
         </div>
       </section>
@@ -242,10 +246,7 @@ function pickSessionFromHistory(sessionId) {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  background:
-    radial-gradient(circle at 22% 24%, color-mix(in srgb, #c59b38 16%, transparent), transparent 56%),
-    radial-gradient(circle at 82% 76%, color-mix(in srgb, var(--ink) 14%, transparent), transparent 54%),
-    linear-gradient(180deg, var(--page) 0%, var(--bg) 100%);
+  background: linear-gradient(180deg, var(--page) 0%, var(--bg) 100%);
   overflow: hidden;
 }
 
@@ -254,8 +255,16 @@ function pickSessionFromHistory(sessionId) {
   inset: 0;
   width: 100%;
   height: 100%;
-  color: var(--ink);
+  color: #90744d;
   pointer-events: none;
+}
+
+:root[data-theme='light'] .contour-bg {
+  color: #64748b;
+}
+
+:root[data-theme='dark'] .contour-bg {
+  color: #7dd3fc;
 }
 
 .home-top-tools {
@@ -277,24 +286,23 @@ function pickSessionFromHistory(sessionId) {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
-  background: rgba(217, 119, 6, 0.14);
-  border: 1px solid rgba(217, 119, 6, 0.34);
-  color: #b45309;
+  background: var(--card);
+  border: 1px solid rgba(197, 155, 56, 0.45);
+  color: #9a6e1c;
   min-height: 32px;
 }
 
 .pack-pill.ready {
-  background: rgba(22, 163, 74, 0.14);
-  border-color: rgba(22, 163, 74, 0.3);
-  color: #15803d;
+  border-color: rgba(35, 138, 87, 0.35);
+  color: #238a57;
 }
 
 :root[data-theme='dark'] .pack-pill {
-  color: #fbbf24;
+  color: #dfb753;
 }
 
 :root[data-theme='dark'] .pack-pill.ready {
-  color: #4ade80;
+  color: #38ac72;
 }
 
 .pack-dot {
@@ -308,8 +316,9 @@ function pickSessionFromHistory(sessionId) {
   display: inline-flex;
   padding: 2px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 9%, var(--card));
+  background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(77, 60, 40, 0.06);
 }
 
 .theme-seg button {
@@ -345,8 +354,8 @@ function pickSessionFromHistory(sessionId) {
   height: 76px;
   border-radius: 22px;
   overflow: hidden;
-  border: 2px solid color-mix(in srgb, var(--border) 90%, transparent);
-  box-shadow: 0 10px 24px rgba(14, 68, 74, 0.18);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 10px 24px rgba(77, 60, 40, 0.14);
   background: var(--card);
 }
 
@@ -384,16 +393,16 @@ function pickSessionFromHistory(sessionId) {
 
 .resume-card {
   width: 100%;
-  padding: 11px 14px;
+  padding: 12px 14px;
   border-radius: 16px;
-  border: 1.5px solid rgba(197, 155, 56, 0.55);
+  border: 1px solid rgba(197, 155, 56, 0.5);
   background: var(--card);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   text-align: left;
-  box-shadow: 0 4px 12px rgba(95, 71, 38, 0.09);
+  box-shadow: 0 4px 12px rgba(77, 60, 40, 0.08);
 }
 
 .resume-meta {
@@ -410,7 +419,7 @@ function pickSessionFromHistory(sessionId) {
 }
 
 :root[data-theme='dark'] .resume-k {
-  color: #fcd34d;
+  color: #dfb753;
 }
 
 .resume-v {
@@ -429,6 +438,9 @@ function pickSessionFromHistory(sessionId) {
 
 .resume-go {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 7px 14px;
   border-radius: 999px;
   background: var(--ink);
@@ -447,24 +459,24 @@ function pickSessionFromHistory(sessionId) {
   gap: 13px;
   text-align: left;
   white-space: normal;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1);
+  box-shadow: 0 5px 14px rgba(77, 60, 40, 0.09);
 }
 
 .primary-entry {
   background: #0e444a;
-  border: 1.5px solid #0e444a;
-  color: #faf6ec;
+  border: 1px solid #0e444a;
+  color: #fffbf2;
 }
 
 :root[data-theme='dark'] .primary-entry {
-  background: linear-gradient(135deg, #154e63, #0e384b);
-  border-color: rgba(125, 211, 252, 0.45);
+  background: linear-gradient(135deg, #164f68, #0e384b);
+  border-color: rgba(125, 211, 252, 0.42);
   color: #f0f9ff;
 }
 
 .secondary-entry {
   background: var(--card);
-  border: 1.5px solid color-mix(in srgb, var(--ink) 26%, var(--border));
+  border: 1px solid var(--border);
   color: var(--text);
 }
 
@@ -474,8 +486,8 @@ function pickSessionFromHistory(sessionId) {
   border-radius: 14px;
   overflow: hidden;
   flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.14);
 }
 
 .entry-ico img {
@@ -510,8 +522,6 @@ function pickSessionFromHistory(sessionId) {
 }
 
 .entry-arr {
-  font-size: 18px;
-  font-weight: 800;
   opacity: 0.72;
   flex: 0 0 auto;
 }
@@ -561,7 +571,7 @@ function pickSessionFromHistory(sessionId) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.22);
 }
 
 .sheet-grab {
@@ -585,7 +595,6 @@ function pickSessionFromHistory(sessionId) {
   height: 34px;
   padding: 0;
   border-radius: 999px;
-  font-size: 18px;
 }
 
 .sheet-empty {
@@ -660,7 +669,6 @@ function pickSessionFromHistory(sessionId) {
 }
 
 .session-row-arr {
-  font-weight: 800;
   color: var(--ink);
 }
 </style>

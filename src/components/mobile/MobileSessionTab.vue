@@ -6,6 +6,7 @@ import { useMobileShell } from '@/composables/useMobileShell.js';
 import { ENDING_TYPES, DIFFICULTY_PRESETS } from '@/core/sessionStore.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { formatBytes } from '@/core/mediaAssets.js';
+import MobileIcon from './MobileIcon.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -31,7 +32,6 @@ onBeforeUnmount(() => clearInterval(timerHandle));
 const session = computed(() => store.activeSession);
 const player = computed(() => store.activePlayer);
 
-// New session modal state
 const newTitle = ref('');
 const newPlayerCount = ref(1);
 const newDifficulty = ref(4);
@@ -66,7 +66,6 @@ function submitNewSession() {
   mobile.openOnboarding({ startStep: 1, returnTo: 'home' });
 }
 
-// Mission & Destiny
 const missionInput = ref('');
 const destinyInput = ref('');
 
@@ -87,7 +86,6 @@ function lookupCardInBook(cardId) {
   mobile.switchPlayTab('book');
 }
 
-// Cards & Boosts
 const cardZone = ref('grid');
 const cardIdInput = ref('');
 const ZONES = [
@@ -102,7 +100,6 @@ function submitAddCard() {
   cardIdInput.value = '';
 }
 
-// Archive
 const endingType = ref('mission_victory');
 const endingCode = ref('');
 const endingSummary = ref('');
@@ -124,15 +121,15 @@ const endingLabel = computed(() => {
 });
 
 const TRACKER_META = [
-  { key: 'time', label: '⏱ 时间 (T)', cls: 'tm-time' },
-  { key: 'morale', label: '✦ 士气 (M)', cls: 'tm-morale' },
-  { key: 'health', label: '♥ 生命 (H)', cls: 'tm-health' },
+  { key: 'time', label: '时间 (T)', icon: 'clock', cls: 'tm-time' },
+  { key: 'morale', label: '士气 (M)', icon: 'sparkle', cls: 'tm-morale' },
+  { key: 'health', label: '生命 (H)', icon: 'heart', cls: 'tm-health' },
 ];
 </script>
 
 <template>
   <div v-if="session && player" class="mobile-session-tab">
-    <!-- Top Safe-Area Header -->
+    <!-- Borderless Top Safe-Area Header -->
     <header class="sess-topbar">
       <strong class="sess-title">对局与设置</strong>
       <button
@@ -141,7 +138,8 @@ const TRACKER_META = [
         data-testid="mobile-new-session-btn"
         @click="mobile.newSessionModalOpen.value = true"
       >
-        ＋ 新建对局
+        <MobileIcon name="plus" :size="14" />
+        <span>新建对局</span>
       </button>
     </header>
 
@@ -163,7 +161,8 @@ const TRACKER_META = [
         <div class="clock-row">
           <strong class="clock">{{ elapsedText }}</strong>
           <button v-if="!session.ending" type="button" class="touch-pill" @click="store.toggleTimer()">
-            {{ session.timerRunning ? '⏸ 暂停计时' : '▶ 继续计时' }}
+            <MobileIcon :name="session.timerRunning ? 'pause' : 'play'" :size="13" />
+            <span>{{ session.timerRunning ? '暂停计时' : '继续计时' }}</span>
           </button>
           <span v-else class="archived-pill">已归档</span>
         </div>
@@ -196,15 +195,19 @@ const TRACKER_META = [
         <h4>状态指示物</h4>
         <div class="tracker-list">
           <div v-for="t in TRACKER_META" :key="t.key" class="tracker-row">
-            <span class="tracker-label" :class="t.cls">{{ t.label }}</span>
+            <span class="tracker-label" :class="t.cls">
+              <MobileIcon :name="t.icon" :size="15" />
+              <span>{{ t.label }}</span>
+            </span>
             <div class="stepper">
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`减少${t.label}`"
                 :data-testid="`mobile-tracker-${t.key}-dec`"
                 @click="store.updateTracker(t.key, -1)"
               >
-                −
+                <MobileIcon name="minus" :size="16" />
               </button>
               <strong class="step-val" :data-testid="`mobile-tracker-${t.key}-val`">
                 {{ player.trackers[t.key] }}
@@ -212,10 +215,11 @@ const TRACKER_META = [
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`增加${t.label}`"
                 :data-testid="`mobile-tracker-${t.key}-inc`"
                 @click="store.updateTracker(t.key, 1)"
               >
-                ＋
+                <MobileIcon name="plus" :size="16" />
               </button>
             </div>
           </div>
@@ -231,7 +235,8 @@ const TRACKER_META = [
             class="goal-chip"
             @click="lookupCardInBook(session.missionId)"
           >
-            ★ 使命 {{ session.missionId }}
+            <MobileIcon name="star" :size="14" />
+            <span>使命 {{ session.missionId }}</span>
           </button>
           <button type="button" class="ghost tiny-clear" @click="store.setMission('')">清除</button>
         </div>
@@ -246,13 +251,18 @@ const TRACKER_META = [
           <button type="submit" class="touch-btn">{{ session.missionId ? '替换' : '设定' }}</button>
         </form>
 
-        <div v-if="session.destinyIds?.length" class="chip-row" style="margin-top: 8px">
+        <div v-if="session.destinyIds?.length" class="chip-row" style="margin-top: 6px">
           <span v-for="did in session.destinyIds" :key="did" class="destiny-pill">
-            <button type="button" class="link-btn" @click="lookupCardInBook(did)">✦ 命运 {{ did }}</button>
-            <button type="button" class="x-btn" @click="store.removeDestiny(did)">×</button>
+            <button type="button" class="link-btn" @click="lookupCardInBook(did)">
+              <MobileIcon name="sparkle" :size="13" />
+              <span>命运 {{ did }}</span>
+            </button>
+            <button type="button" class="x-btn" aria-label="移除命运" @click="store.removeDestiny(did)">
+              <MobileIcon name="close" :size="13" />
+            </button>
           </span>
         </div>
-        <form class="m-row" style="margin-top: 6px" @submit.prevent="addDestinyCard">
+        <form class="m-row" style="margin-top: 4px" @submit.prevent="addDestinyCard">
           <input
             v-model="destinyInput"
             class="touch-input"
@@ -260,7 +270,10 @@ const TRACKER_META = [
             inputmode="numeric"
             maxlength="4"
           />
-          <button type="submit" class="touch-btn">＋ 命运</button>
+          <button type="submit" class="touch-btn">
+            <MobileIcon name="plus" :size="14" />
+            <span>命运</span>
+          </button>
         </form>
       </section>
 
@@ -269,7 +282,7 @@ const TRACKER_META = [
         <div class="card-head-row">
           <h4 style="margin: 0">三主题外观</h4>
           <span v-if="mediaPack.native || !mediaPack.available" class="pack-badge" :class="{ ok: mediaPack.available }">
-            {{ mediaPack.available ? '● 资源包已就绪' : '● 轻量模式' }}
+            {{ mediaPack.available ? '资源包已就绪' : '轻量模式' }}
           </span>
         </div>
         <div class="theme-seg-3" role="group" aria-label="选择主题">
@@ -325,9 +338,13 @@ const TRACKER_META = [
                 {{ z.label }} · <strong>#{{ formatLocNumber(cid) }}</strong>
               </button>
               <div class="stepper">
-                <button type="button" class="step-btn sm" @click="store.updateBoost(cid, -1)">−</button>
+                <button type="button" class="step-btn sm" @click="store.updateBoost(cid, -1)">
+                  <MobileIcon name="minus" :size="14" />
+                </button>
                 <strong class="step-val">{{ player.cardBoosts[cid] || 0 }}</strong>
-                <button type="button" class="step-btn sm" @click="store.updateBoost(cid, 1)">＋</button>
+                <button type="button" class="step-btn sm" @click="store.updateBoost(cid, 1)">
+                  <MobileIcon name="plus" :size="14" />
+                </button>
                 <button type="button" class="ghost danger tiny-del" @click="store.removeCard(z.id, cid)">删</button>
               </div>
             </div>
@@ -413,7 +430,9 @@ const TRACKER_META = [
       <div class="modal-card" role="dialog" aria-modal="true" aria-label="新建对局">
         <div class="card-head-row" style="margin-bottom: 10px">
           <strong style="font-size: 16px; color: var(--ink)">新建对局</strong>
-          <button type="button" class="ghost close-x" @click="mobile.newSessionModalOpen.value = false">×</button>
+          <button type="button" class="ghost close-x" @click="mobile.newSessionModalOpen.value = false">
+            <MobileIcon name="close" :size="16" />
+          </button>
         </div>
         <form class="ending-form" @submit.prevent="submitNewSession">
           <input v-model="newTitle" class="touch-input" placeholder="对局名称（留空自动命名）" />
@@ -438,7 +457,10 @@ const TRACKER_META = [
               </option>
             </select>
           </div>
-          <button type="submit" class="primary touch-btn full">创建并进入开局指引 →</button>
+          <button type="submit" class="primary touch-btn full">
+            <span>创建并进入开局指引</span>
+            <MobileIcon name="arrow-right" :size="15" />
+          </button>
         </form>
       </div>
     </div>
@@ -457,9 +479,8 @@ const TRACKER_META = [
 
 .sess-topbar {
   flex: 0 0 auto;
-  padding: max(10px, env(safe-area-inset-top)) 14px 9px;
-  background: var(--page);
-  border-bottom: 1px solid var(--border);
+  padding: max(10px, env(safe-area-inset-top)) 14px 6px;
+  background: var(--bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -467,7 +488,7 @@ const TRACKER_META = [
 }
 
 .sess-title {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 850;
   color: var(--ink);
 }
@@ -484,7 +505,7 @@ const TRACKER_META = [
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 12px 24px;
+  padding: 8px 14px 28px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -494,11 +515,12 @@ const TRACKER_META = [
 .m-card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: 16px;
   padding: 11px 12px;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  box-shadow: 0 2px 8px rgba(77, 60, 40, 0.05);
 }
 
 .m-card h4 {
@@ -541,6 +563,8 @@ const TRACKER_META = [
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 700;
+  background: var(--page);
+  color: var(--ink);
 }
 
 .archived-pill {
@@ -560,6 +584,7 @@ const TRACKER_META = [
   border-radius: 11px;
   padding: 0 11px;
   font-size: 13.5px;
+  background: var(--page);
 }
 
 .touch-area {
@@ -567,6 +592,7 @@ const TRACKER_META = [
   border-radius: 11px;
   padding: 9px 11px;
   font-size: 13.5px;
+  background: var(--page);
 }
 
 .touch-btn {
@@ -575,6 +601,13 @@ const TRACKER_META = [
   border-radius: 12px;
   font-size: 13px;
   font-weight: 750;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.touch-btn.primary {
+  background: var(--ink);
+  color: var(--page);
 }
 
 .touch-btn.full {
@@ -585,7 +618,7 @@ const TRACKER_META = [
 .tracker-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .tracker-row {
@@ -596,15 +629,18 @@ const TRACKER_META = [
 }
 
 .tracker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 14px;
   font-weight: 800;
 }
 
-.tm-time { color: #0e7490; }
-.tm-morale { color: #b45309; }
-.tm-health { color: #be123c; }
+.tm-time { color: #2b63b8; }
+.tm-morale { color: #9a6e1c; }
+.tm-health { color: #c94a2a; }
 :root[data-theme='dark'] .tm-time { color: #67e8f9; }
-:root[data-theme='dark'] .tm-morale { color: #fcd34d; }
+:root[data-theme='dark'] .tm-morale { color: #dfb753; }
 :root[data-theme='dark'] .tm-health { color: #fda4af; }
 
 .stepper {
@@ -618,17 +654,14 @@ const TRACKER_META = [
   height: 44px;
   padding: 0;
   border-radius: 12px;
-  font-size: 18px;
-  font-weight: 900;
-  background: color-mix(in srgb, var(--ink) 12%, var(--page));
+  background: var(--page);
   color: var(--ink);
-  border-color: color-mix(in srgb, var(--ink) 26%, var(--border));
+  border-color: var(--border);
 }
 
 .step-btn.sm {
   width: 36px;
   height: 36px;
-  font-size: 15px;
 }
 
 .step-val {
@@ -650,8 +683,8 @@ const TRACKER_META = [
   min-height: 38px;
   padding: 5px 13px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 14%, var(--card));
-  border-color: var(--ink);
+  background: var(--page);
+  border-color: rgba(197, 155, 56, 0.55);
   color: var(--ink);
   font-weight: 800;
   font-size: 13px;
@@ -780,12 +813,12 @@ const TRACKER_META = [
 }
 
 .pack-badge.ok {
-  color: #15803d;
-  background: rgba(22, 163, 74, 0.14);
+  color: #238a57;
+  background: rgba(35, 138, 87, 0.14);
 }
 
 :root[data-theme='dark'] .pack-badge.ok {
-  color: #4ade80;
+  color: #38ac72;
 }
 
 .modal-backdrop {
@@ -808,7 +841,7 @@ const TRACKER_META = [
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 16px 16px max(18px, env(safe-area-inset-bottom));
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.28);
 }
 
 .close-x {
@@ -816,6 +849,5 @@ const TRACKER_META = [
   height: 36px;
   padding: 0;
   border-radius: 999px;
-  font-size: 18px;
 }
 </style>

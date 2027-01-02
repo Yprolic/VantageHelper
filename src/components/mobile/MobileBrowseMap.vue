@@ -7,6 +7,7 @@ import { explored } from '@/core/atlasGraph.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { LOCATION_STAMPS, getStampDef, stampColor } from '@/core/locationStamps.js';
 import AtlasCanvas from '../AtlasCanvas.vue';
+import MobileIcon from './MobileIcon.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -60,6 +61,7 @@ function handleBrowsePick(node) {
 function pickSearchResult(node) {
   searchQuery.value = '';
   searchOpen.value = false;
+  if (typeof document !== 'undefined') document.activeElement?.blur?.();
   mobile.openBrowseSheet(node.id);
   store.requestFly(node.id, 1.15, false);
 }
@@ -95,10 +97,11 @@ function openFullscreenCard() {
         data-testid="browse-back-home"
         @click="mobile.goHome()"
       >
-        ←
+        <MobileIcon name="back" :size="18" />
       </button>
 
       <div class="search-wrap">
+        <MobileIcon name="search" :size="15" class="search-ico" />
         <input
           v-model="searchQuery"
           class="float-search"
@@ -134,10 +137,16 @@ function openFullscreenCard() {
     <div v-if="!sheetLoc" class="browse-foot-bar">
       <span class="browse-status">浏览模式 · 已访 {{ store.graph.stats.visitedCount }} 处</span>
       <div class="zoom-group">
-        <button type="button" aria-label="缩小" @click="atlasRef?.zoomOut()">−</button>
-        <button type="button" @click="atlasRef?.toggleZoomPreset()">{{ zoomPercent }}%</button>
-        <button type="button" aria-label="放大" @click="atlasRef?.zoomIn()">＋</button>
-        <button type="button" aria-label="居中已访地点" @click="atlasRef?.centerActive()">⌖</button>
+        <button type="button" aria-label="缩小" @click="atlasRef?.zoomOut()">
+          <MobileIcon name="minus" :size="15" />
+        </button>
+        <button type="button" class="zoom-pct" @click="atlasRef?.toggleZoomPreset()">{{ zoomPercent }}%</button>
+        <button type="button" aria-label="放大" @click="atlasRef?.zoomIn()">
+          <MobileIcon name="plus" :size="15" />
+        </button>
+        <button type="button" aria-label="居中已访地点" @click="atlasRef?.centerActive()">
+          <MobileIcon name="target" :size="15" />
+        </button>
       </div>
     </div>
 
@@ -178,7 +187,7 @@ function openFullscreenCard() {
               aria-label="收起预览"
               @click="mobile.closeBrowseSheet()"
             >
-              ×
+              <MobileIcon name="close" :size="15" />
             </button>
           </div>
 
@@ -216,7 +225,8 @@ function openFullscreenCard() {
           class="sheet-sub-btn"
           @click="store.cardFilterEnabled = !store.cardFilterEnabled"
         >
-          {{ store.cardFilterEnabled ? '☀ 校准亮' : '原图' }}
+          <MobileIcon name="sun" :size="15" />
+          <span>{{ store.cardFilterEnabled ? '校准亮' : '原图' }}</span>
         </button>
         <button
           type="button"
@@ -224,7 +234,8 @@ function openFullscreenCard() {
           data-testid="browse-open-fullscreen"
           @click="openFullscreenCard"
         >
-          ⤢ 展开全屏原图
+          <MobileIcon name="expand" :size="15" />
+          <span>展开全屏原图</span>
         </button>
       </div>
     </section>
@@ -260,13 +271,11 @@ function openFullscreenCard() {
   width: 40px;
   height: 40px;
   padding: 0;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--glass);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   color: var(--ink);
-  font-size: 18px;
-  font-weight: 800;
   box-shadow: var(--shadow);
   flex: 0 0 auto;
 }
@@ -277,16 +286,31 @@ function openFullscreenCard() {
   min-width: 0;
 }
 
+.search-ico {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+  z-index: 2;
+}
+
 .float-search {
   width: 100%;
   height: 40px;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--glass);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border);
-  padding: 0 12px;
+  padding: 0 14px 0 36px;
   font-size: 13.5px;
   box-shadow: var(--shadow);
+  outline: none;
+}
+
+.float-search:focus {
+  border-color: var(--ink);
 }
 
 .search-dropdown {
@@ -296,9 +320,9 @@ function openFullscreenCard() {
   right: 0;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 6px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -350,10 +374,10 @@ function openFullscreenCard() {
   position: absolute;
   left: 12px;
   right: 12px;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: max(14px, env(safe-area-inset-bottom));
   z-index: 28;
-  padding: 8px 10px 8px 14px;
-  border-radius: 16px;
+  padding: 7px 9px 7px 14px;
+  border-radius: 999px;
   background: var(--glass);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border);
@@ -366,7 +390,7 @@ function openFullscreenCard() {
 
 .browse-status {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 750;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -384,10 +408,11 @@ function openFullscreenCard() {
   min-width: 34px;
   height: 34px;
   padding: 0 8px;
-  border-radius: 9px;
-  font-size: 12.5px;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 700;
   background: var(--card);
+  color: var(--ink);
 }
 
 /* Native BottomSheet */
@@ -395,7 +420,7 @@ function openFullscreenCard() {
   position: absolute;
   left: 10px;
   right: 10px;
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: max(12px, env(safe-area-inset-bottom));
   z-index: 32;
   background: var(--card);
   border: 1px solid var(--border);
@@ -404,7 +429,7 @@ function openFullscreenCard() {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 12px 32px rgba(77, 60, 40, 0.22);
 }
 
 .sheet-grab {
@@ -422,7 +447,7 @@ function openFullscreenCard() {
 }
 
 .sheet-thumb {
-  width: 92px;
+  width: 96px;
   height: 66px;
   padding: 0;
   border-radius: 11px;
@@ -470,7 +495,6 @@ function openFullscreenCard() {
   height: 30px;
   padding: 0;
   border-radius: 999px;
-  font-size: 16px;
 }
 
 .sheet-stamps {
@@ -506,15 +530,17 @@ function openFullscreenCard() {
 .sheet-sub-btn {
   min-height: 40px;
   padding: 0 13px;
-  border-radius: 11px;
+  border-radius: 999px;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 750;
+  color: var(--ink);
+  background: var(--card);
 }
 
 .sheet-full-btn {
   flex: 1 1 auto;
   min-height: 40px;
-  border-radius: 11px;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 800;
 }

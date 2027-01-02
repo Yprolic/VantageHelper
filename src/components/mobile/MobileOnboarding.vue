@@ -6,6 +6,7 @@ import { useMobileShell } from '@/composables/useMobileShell.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { DIFFICULTY_PRESETS } from '@/core/sessionStore.js';
 import { skills, verbs, SKILL_PATHS } from '@/core/art.js';
+import MobileIcon from './MobileIcon.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -48,7 +49,6 @@ const missionApplied = computed(
   () => Boolean(result.value && String(store.activeSession?.missionId || '') === String(result.value)),
 );
 
-// Step 1 optional session setup (rename / multiplayer count)
 const showPartyEditor = ref(false);
 const partyName = ref('');
 const partyCount = ref(1);
@@ -110,7 +110,6 @@ function applyPartyConfig() {
   showPartyEditor.value = false;
 }
 
-// Step 4 manual location entry fallback
 const showManualLocate = ref(false);
 const manualLocInput = ref('');
 
@@ -164,10 +163,11 @@ watch(
 
 <template>
   <div class="mobile-onboarding">
-    <!-- Safe-Area Top Nav Bar -->
+    <!-- Borderless Safe-Area Top Nav Bar -->
     <header class="ob-topbar">
       <button type="button" class="ob-back" data-testid="ob-back-btn" @click="handleBackTop">
-        ← {{ mobile.onboardingReturnTo.value === 'play' ? '返回局内' : '返回主屏' }}
+        <MobileIcon name="back" :size="16" />
+        <span>{{ mobile.onboardingReturnTo.value === 'play' ? '返回局内' : '返回主屏' }}</span>
       </button>
       <strong class="ob-title">{{ STEP_META[step].title }}</strong>
       <span class="ob-code">{{ step === 4 ? formatLocNumber(pod) : STEP_META[step].refCode }}</span>
@@ -207,8 +207,11 @@ watch(
 
         <div v-if="!isReadOnlyRef" class="party-toggle-wrap">
           <button type="button" class="party-pill" @click="openPartyEditor">
-            {{ store.activeSession?.players?.length > 1 ? `${store.activeSession.players.length} 人合作` : 'Solo 单人' }}
-            · 改名 / 切换人数 {{ showPartyEditor ? '▴' : '▾' }}
+            <span>
+              {{ store.activeSession?.players?.length > 1 ? `${store.activeSession.players.length} 人合作` : 'Solo 单人' }}
+              · 改名 / 切换人数
+            </span>
+            <MobileIcon :name="showPartyEditor ? 'chevron-up' : 'chevron-down'" :size="14" />
           </button>
 
           <form v-if="showPartyEditor" class="party-editor" @submit.prevent="applyPartyConfig">
@@ -231,9 +234,18 @@ watch(
         <div class="hero-banner">
           <span class="banner-k">初始状态指示物（难度设定）</span>
           <div class="token-row">
-            <span class="t-pill t-time">⏱ 时间 {{ activeDifficulty }}</span>
-            <span class="t-pill t-morale">✦ 士气 {{ activeDifficulty }}</span>
-            <span class="t-pill t-health">♥ 生命 {{ activeDifficulty }}</span>
+            <span class="t-pill t-time">
+              <MobileIcon name="clock" :size="14" />
+              <span>时间 {{ activeDifficulty }}</span>
+            </span>
+            <span class="t-pill t-morale">
+              <MobileIcon name="sparkle" :size="14" />
+              <span>士气 {{ activeDifficulty }}</span>
+            </span>
+            <span class="t-pill t-health">
+              <MobileIcon name="heart" :size="14" />
+              <span>生命 {{ activeDifficulty }}</span>
+            </span>
           </div>
           <p class="banner-note">
             在玩家面板放置 T / M / H 三枚指示物至对应初值；共用挑战骰池放入 8 颗，每位玩家另加 2 颗。
@@ -260,7 +272,7 @@ watch(
             data-testid="ob-apply-mission"
             @click="store.applyOpeningMission(result)"
           >
-            {{ missionApplied ? `✓ 已设为本局使命 #${result}` : `设为本局使命 #${result}` }}
+            {{ missionApplied ? `已设为本局使命 #${result}` : `设为本局使命 #${result}` }}
           </button>
         </div>
       </template>
@@ -300,7 +312,8 @@ watch(
 
         <div v-if="!isReadOnlyRef" class="manual-wrap">
           <button type="button" class="manual-toggle" @click="showManualLocate = !showManualLocate">
-            已有地点号？手动登记位置 {{ showManualLocate ? '▴' : '▾' }}
+            <span>已有地点号？手动登记位置</span>
+            <MobileIcon :name="showManualLocate ? 'chevron-up' : 'chevron-down'" :size="14" />
           </button>
           <form v-if="showManualLocate" class="manual-form" @submit.prevent="submitManualLocate">
             <input
@@ -344,7 +357,8 @@ watch(
           data-testid="ob-next-step"
           @click="mobile.setOnboardingStep(2)"
         >
-          下一步：选难度 →
+          <span>下一步：选难度</span>
+          <MobileIcon name="arrow-right" :size="16" />
         </button>
       </template>
 
@@ -373,7 +387,8 @@ watch(
             data-testid="ob-next-step"
             @click="mobile.setOnboardingStep(3)"
           >
-            下一步：定使命 →
+            <span>下一步：定使命</span>
+            <MobileIcon name="arrow-right" :size="16" />
           </button>
         </div>
       </template>
@@ -408,7 +423,8 @@ watch(
             data-testid="ob-next-step"
             @click="mobile.setOnboardingStep(4)"
           >
-            下一步：选逃生舱 →
+            <span>下一步：选逃生舱</span>
+            <MobileIcon name="arrow-right" :size="16" />
           </button>
         </div>
       </template>
@@ -445,8 +461,14 @@ watch(
             data-testid="ob-confirm-landing"
             @click="handleConfirmLanding"
           >
-            <template v-if="isReadOnlyRef">返回局内 →</template>
-            <template v-else-if="result">一键降落至 {{ formatLocNumber(result) }} · 开启冒险 →</template>
+            <template v-if="isReadOnlyRef">
+              <span>返回局内</span>
+              <MobileIcon name="arrow-right" :size="16" />
+            </template>
+            <template v-else-if="result">
+              <span>一键降落至 {{ formatLocNumber(result) }} · 开启冒险</span>
+              <MobileIcon name="arrow-right" :size="16" />
+            </template>
             <template v-else>选齐双骰后降落</template>
           </button>
         </div>
@@ -468,9 +490,8 @@ watch(
 
 .ob-topbar {
   flex: 0 0 auto;
-  padding: max(10px, env(safe-area-inset-top)) 12px 9px;
-  background: var(--page);
-  border-bottom: 1px solid var(--border);
+  padding: max(10px, env(safe-area-inset-top)) 14px 6px;
+  background: var(--bg);
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -480,10 +501,10 @@ watch(
 .ob-back {
   border: none;
   background: transparent;
-  padding: 6px 8px;
+  padding: 6px 4px;
   min-height: 36px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--ink);
   box-shadow: none;
 }
@@ -500,7 +521,8 @@ watch(
   font-weight: 800;
   padding: 3px 9px;
   border-radius: 999px;
-  background: var(--shade);
+  background: var(--card);
+  border: 1px solid var(--border);
   color: var(--muted);
 }
 
@@ -509,7 +531,7 @@ watch(
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
-  padding: 10px 14px 4px;
+  padding: 6px 14px 4px;
 }
 
 .step-seg {
@@ -543,7 +565,7 @@ watch(
 .readonly-banner {
   padding: 7px 11px;
   border-radius: 10px;
-  background: var(--shade);
+  background: var(--card);
   border: 1px dashed var(--border);
   font-size: 12px;
   color: var(--muted);
@@ -552,7 +574,7 @@ watch(
 
 .hero-banner {
   background: var(--card);
-  border: 1.5px solid var(--border);
+  border: 1px solid var(--border);
   border-radius: 18px;
   padding: 16px 14px;
   text-align: center;
@@ -560,11 +582,11 @@ watch(
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 6px 18px rgba(77, 60, 40, 0.08);
 }
 
 .hero-banner.hit {
-  border-color: #c59b38;
+  border-color: rgba(197, 155, 56, 0.6);
 }
 
 .banner-k {
@@ -605,29 +627,32 @@ watch(
 }
 
 .t-pill {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
   font-weight: 800;
   padding: 6px 12px;
   border-radius: 999px;
 }
 
 .t-time {
-  background: rgba(6, 182, 212, 0.16);
-  color: #0e7490;
+  background: rgba(43, 99, 184, 0.14);
+  color: #2b63b8;
 }
 
 .t-morale {
-  background: rgba(245, 158, 11, 0.18);
-  color: #b45309;
+  background: rgba(197, 155, 56, 0.18);
+  color: #9a6e1c;
 }
 
 .t-health {
-  background: rgba(244, 63, 94, 0.16);
-  color: #be123c;
+  background: rgba(201, 74, 42, 0.14);
+  color: #c94a2a;
 }
 
 :root[data-theme='dark'] .t-time { color: #67e8f9; }
-:root[data-theme='dark'] .t-morale { color: #fcd34d; }
+:root[data-theme='dark'] .t-morale { color: #dfb753; }
 :root[data-theme='dark'] .t-health { color: #fda4af; }
 
 .doubles-pill {
@@ -636,12 +661,12 @@ watch(
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
-  background: rgba(217, 119, 6, 0.15);
-  color: #b45309;
+  background: rgba(197, 155, 56, 0.16);
+  color: #9a6e1c;
 }
 
 :root[data-theme='dark'] .doubles-pill {
-  color: #fcd34d;
+  color: #dfb753;
 }
 
 .mission-apply-btn {
@@ -657,8 +682,8 @@ watch(
 }
 
 .mission-apply-btn.applied {
-  background: #15803d;
-  border-color: #15803d;
+  background: var(--sk-help);
+  border-color: var(--sk-help);
   color: #fff;
 }
 
@@ -755,15 +780,15 @@ watch(
 /* LOWER THUMB DECK */
 .ob-lower {
   flex: 0 0 auto;
-  background: var(--page);
-  border-top: 1px solid var(--border);
+  background: var(--card);
+  border-top: 1px solid rgba(144, 116, 77, 0.14);
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 12px 14px max(14px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 -6px 18px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 -4px 16px rgba(77, 60, 40, 0.06);
 }
 
 .deck-caption {
@@ -782,7 +807,7 @@ watch(
   min-height: 50px;
   padding: 8px 11px;
   border-radius: 13px;
-  background: var(--card);
+  background: var(--page);
   border: 1.5px solid var(--border);
   justify-content: flex-start;
   gap: 9px;
@@ -791,7 +816,7 @@ watch(
 
 .char-tile.selected {
   border-color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 11%, var(--card));
+  background: color-mix(in srgb, var(--ink) 10%, var(--card));
 }
 
 .char-dot {
@@ -831,7 +856,7 @@ watch(
   flex-direction: column;
   gap: 2px;
   border-radius: 14px;
-  background: var(--card);
+  background: var(--page);
   border: 1.5px solid var(--border);
 }
 
@@ -883,7 +908,7 @@ watch(
   min-height: 38px;
   padding: 5px 6px;
   border-radius: 10px;
-  background: var(--card);
+  background: var(--page);
   border: 1.5px solid var(--border);
   font-size: 12.5px;
   font-weight: 700;
@@ -920,7 +945,7 @@ watch(
   min-height: 46px;
   border-radius: 13px;
   font-weight: 700;
-  background: var(--card);
+  background: var(--page);
 }
 
 .big-cta {
@@ -933,6 +958,6 @@ watch(
   color: var(--page);
   font-size: 14px;
   font-weight: 850;
-  box-shadow: 0 5px 14px rgba(14, 68, 74, 0.24);
+  box-shadow: 0 4px 12px rgba(14, 68, 74, 0.22);
 }
 </style>

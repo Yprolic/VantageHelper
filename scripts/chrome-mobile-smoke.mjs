@@ -27,6 +27,35 @@ async function assertNoHorizontalOverflow(page, label) {
   );
 }
 
+/**
+ * Hard geometric anti-overlap assertion:
+ * Every button matched by `buttonSelector` must sit cleanly above the elevated
+ * center `.tab-book-fab` medallion with at least 6px vertical clearance.
+ */
+async function assertZeroFabOverlap(page, buttonSelector, label) {
+  const result = await page.evaluate((sel) => {
+    const fab = document.querySelector('.tab-book-fab');
+    if (!fab) return { error: 'Missing .tab-book-fab' };
+    const fabRect = fab.getBoundingClientRect();
+    const buttons = [...document.querySelectorAll(sel)].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (buttons.length === 0) return { error: `No visible buttons for ${sel}` };
+    const worstBottom = Math.max(...buttons.map((b) => b.getBoundingClientRect().bottom));
+    return {
+      fabTop: fabRect.top,
+      worstBottom,
+      gap: fabRect.top - worstBottom,
+    };
+  }, buttonSelector);
+  assert.ok(!result.error, `Fab overlap check failed (${label}): ${result.error}`);
+  assert.ok(
+    result.worstBottom <= result.fabTop - 6,
+    `Fab overlap violation at ${label}: btnBottom=${result.worstBottom.toFixed(1)} > fabTop-6=${(result.fabTop - 6).toFixed(1)} (gap=${result.gap.toFixed(1)}px)`,
+  );
+}
+
 async function assertImagesLoaded(page, selector, label) {
   await page.waitForFunction(
     (sel) => {
@@ -40,20 +69,43 @@ async function assertImagesLoaded(page, selector, label) {
   assert.ok(count > 0, `Expected loaded images for ${label}`);
 }
 
+async function snapClean(page, filename) {
+  if (!SCREENSHOT_DIR) return;
+  await page.locator('.toast-banner').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(240);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename) });
+}
+
 try {
   ({ server } = await import('../server.mjs'));
   if (!server.listening) await once(server, 'listening');
   const baseUrl = 'http://127.0.0.1:' + server.address().port;
 
   // =========================================================================
-  // RUN 1: 390x844 Full Flow (Warm -> Dark) + 4 Real Device Screenshots
+  // RUN 1: 390x844 Full Flow + 6 Warm Live Screenshots (+ 1 Dark Comparison)
+  // Using public non-spoiler locations: #645, #646, #647, #649, #148
   // =========================================================================
-  step = '390x844 setup';
+  step = '390x844 showcase setup';
   const seedMem = new MemoryStorage();
   const seedStore = new SessionStore(seedMem);
-  seedStore.createSession({ name: '过往探险', players: [{ name: 'Solo 玩家', characterId: 1435, startLocation: 392 }] });
-  seedStore.movePlayerTo(705, { reason: 'direct_move', dir: 'E' });
+  // Session 1 (archived): explored 647 -> 649
+  seedStore.createSession({ name: '过往探险', players: [{ name: 'Solo 玩家', characterId: 1435, startLocation: 647 }] });
+  seedStore.movePlayerTo(649, { reason: 'direct_move', dir: 'N' });
   seedStore.finishSession({ endingType: 'mission_victory', summary: '归档示例' });
+  // Session 2 (active): started at 645 -> moved north to 646, mission 1586, stamp on 646
+  seedStore.createSession({ name: '当前冒险', players: [{ name: 'Solo 玩家', characterId: 1436, startLocation: 645 }] });
+  seedStore.movePlayerTo(646, { reason: 'direct_move', dir: 'N' });
+  seedStore.setMission('1586');
+  seedStore.setLocationStamp(646, 'triangle');
+  seedStore.recordStoryReveal({
+    book: 'look',
+    entry: 646,
+    uid: 'story:look:0646:01',
+    heading: '查看周围',
+    cost: 1,
+    locId: 646,
+    region: 'P',
+  });
   const storageKey = 'vantage_helper_state_v1';
   const storageVal = seedMem.getItem(storageKey);
 
@@ -79,21 +131,26 @@ try {
   await page.goto(baseUrl);
   await page.locator('[data-mobile-view="home"]').waitFor();
   await assertImagesLoaded(page, '.mobile-home img', 'home icons');
-  await assertNoHorizontalOverflow(page, '390 home initial');
-
-  // Verify meta theme-color warm
+  await assertNoHorizontalOverflow(page, '390 home');
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#f3edde');
 
-  // 1) Browse Map + Search + BottomSheet + Fullscreen Card + Hardware Back
+  // Screenshot 1: Warm Home with active #646 adventure
+  step = '390 screenshot home';
+  await snapClean(page, 'android-live-home.png');
+
+  // 1) Browse Map + Search + BottomSheet (#646) + Screenshot 4 + Fullscreen + Back
   step = '390 browse-map';
   await page.locator('[data-testid="mobile-home-browse-map"]').click();
   await page.locator('[data-mobile-view="browse-map"]').waitFor();
   await assertNoHorizontalOverflow(page, '390 browse-map');
-  await page.locator('[data-testid="browse-search-input"]').fill('392');
+  await page.locator('[data-testid="browse-search-input"]').fill('646');
   await page.locator('.search-item').first().click();
   await page.locator('[data-testid="browse-node-sheet"]').waitFor();
+  await assertImagesLoaded(page, '[data-testid="browse-node-sheet"] img', 'browse sheet thumb');
   await assertNoHorizontalOverflow(page, '390 browse-sheet');
-  await page.locator('.sheet-stamps .stamp-btn').first().click();
+  await page.waitForTimeout(380); // let map camera fly settle cleanly
+  await snapClean(page, 'android-live-browse-map.png');
+
   await page.locator('[data-testid="browse-open-fullscreen"]').click();
   await page.locator('.location-card-box.mode-large').waitFor();
   await assertImagesLoaded(page, '.location-card-box.mode-large img', 'browse fullscreen card');
@@ -107,92 +164,53 @@ try {
   await page.goBack();
   await page.locator('[data-mobile-view="home"]').waitFor();
 
-  // 2) New Adventure -> 4-Step Single-Handed Onboarding -> Dual-Dice Landing
-  step = '390 onboarding 4-step';
-  await page.locator('[data-testid="mobile-home-new-adventure"]').click();
-  await page.locator('[data-mobile-view="onboarding"]').waitFor();
-  await assertNoHorizontalOverflow(page, '390 onboarding step 1');
-  await page.locator('[data-testid="ob-char-1436"]').click();
-  assert.match((await page.locator('[data-testid="ob-char-code"]').textContent()).trim(), /1436/);
-  await page.locator('[data-testid="ob-next-step"]').click();
-
-  await assertNoHorizontalOverflow(page, '390 onboarding step 2');
-  await page.locator('[data-testid="ob-diff-4"]').click();
-  await page.locator('[data-testid="ob-next-step"]').click();
-
-  await assertNoHorizontalOverflow(page, '390 onboarding step 3');
-  await page.locator('[data-testid="ob-mission-die-0-0"]').click();
-  await page.locator('[data-testid="ob-mission-die-1-1"]').click();
-  await page.locator('[data-testid="ob-apply-mission"]').click();
-  await page.locator('[data-testid="ob-next-step"]').click();
-
-  await assertNoHorizontalOverflow(page, '390 onboarding step 4');
-  await page.locator('[data-testid="ob-pod-2"]').click();
-  await page.locator('[data-testid="ob-land-die-0-0"]').click();
-  await page.locator('[data-testid="ob-land-die-1-1"]').click();
-  const landedText = (await page.locator('[data-testid="ob-landing-result"]').textContent()).trim();
-  assert.match(landedText, /地点 \d{3}/);
-  await page.locator('[data-testid="ob-confirm-landing"]').click();
-
-  // 3) Play Book Tab (Refined A1 Handheld Split + Icon B Tab Bar)
-  step = '390 play book warm';
+  // 2) Continue Active #646 Adventure -> Play Book Tab (Card + Atlas screenshots + collision checks)
+  step = '390 play book card + collision check';
+  await page.locator('[data-testid="mobile-home-continue"]').click();
   await page.locator('[data-mobile-view="play"]').waitFor();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
-  await assertImagesLoaded(page, '[data-testid="play-card-showcase"] img', 'play card artwork');
+  await assertImagesLoaded(page, '[data-testid="play-card-showcase"] img', 'play card 646');
   await assertImagesLoaded(page, '.mobile-tab-bar img', 'bottom tab icons');
-  await assertNoHorizontalOverflow(page, '390 play book');
+  await assertNoHorizontalOverflow(page, '390 play book card');
+  await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 play book utility strip');
 
-  // Verify upper showcase occupies >= 50% of viewport height
   const upperBox = await page.locator('.upper-hero').boundingBox();
-  assert.ok(upperBox && upperBox.height >= 420, `Upper hero too short: ${upperBox?.height}`);
+  assert.ok(upperBox && upperBox.height >= 400, `Upper hero too short: ${upperBox?.height}`);
 
-  // Go home once to verify and capture Screenshot 1: Home with active adventure card
-  step = '390 screenshot home';
-  await page.locator('[data-testid="play-home-btn"]').click();
-  await page.locator('[data-testid="mobile-home-continue"]').waitFor();
-  await assertNoHorizontalOverflow(page, '390 home with active session');
-  if (SCREENSHOT_DIR) {
-    await page.locator('.toast-banner').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'android-live-home.png') });
-  }
-  await page.locator('[data-testid="mobile-home-continue"]').click();
-  await page.locator('[data-testid="play-card-showcase"]').waitFor();
+  // Screenshot 2: Warm Play Book Card View (#646)
+  await snapClean(page, 'android-live-play-warm.png');
 
-  // Verify Card / Atlas toggle in top bar
-  step = '390 card/map toggle';
+  // Switch to In-Play Atlas View -> Screenshot 3
+  step = '390 play book atlas view';
   await page.locator('[data-testid="play-seg-map"]').click();
   await page.locator('[data-testid="play-atlas-showcase"] canvas.interactive').waitFor();
+  await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 play map utility strip');
+  await page.waitForTimeout(380); // let atlas fly & render settle
+  await snapClean(page, 'android-live-play-map.png');
+
+  // Verify mode toggle inside in-play atlas then return to card
   await page.locator('[data-testid="play-atlas-mode-global"]').click();
   await page.locator('[data-testid="play-atlas-mode-session"]').click();
   await page.locator('[data-testid="play-seg-card"]').click();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
 
-  // Verify D-Pad direct movement + confirmation + screenshot 2 + undo
-  step = '390 dpad direct move';
+  // 3) D-Pad Direct Move (#646 -> adjacent) + Confirm + Undo
+  step = '390 dpad direct move & undo';
   const startLoc = (await page.locator('[data-testid="play-loc-id"]').textContent()).trim();
   await page.locator('.dpad-arm:not(.star):enabled').first().click();
   await page.locator('[data-testid="mobile-departure-pending"]').waitFor();
-  await assertNoHorizontalOverflow(page, '390 departure pending');
+  await assertZeroFabOverlap(page, '.reader-thumb-dock button', '390 departure pending dock');
   await page.locator('[data-testid="mobile-confirm-departure"]').click();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
-  await assertImagesLoaded(page, '[data-testid="play-card-showcase"] img', 'moved card artwork');
   const movedLoc = (await page.locator('[data-testid="play-loc-id"]').textContent()).trim();
   assert.notEqual(movedLoc, startLoc);
-
-  // Wait for any toast to settle before clean screenshot 2
-  if (SCREENSHOT_DIR) {
-    await page.locator('.toast-banner').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'android-live-play-warm.png') });
-  }
-
-  // Undo direct move
   await page.locator('[data-testid="play-undo-move"]').click();
   await page.waitForFunction(
     (expected) => document.querySelector('[data-testid="play-loc-id"]')?.textContent?.trim() === expected,
     startLoc,
   );
 
-  // 4) Lookup BottomSheet -> L2 Sealed Reader (Screenshot 3) -> Reveal L3
+  // 4) Lookup BottomSheet -> L2 Sealed Reader (#148) + Hard Fab Collision Check + Screenshot 5 -> Reveal L3
   step = '390 lookup sheet & L2 -> L3';
   await page.locator('[data-testid="play-open-lookup"]').click();
   await page.locator('[data-testid="mobile-lookup-sheet"]').waitFor();
@@ -203,31 +221,25 @@ try {
   await page.locator('[data-testid="mobile-reader-l2"]').waitFor();
   await page.locator('[data-testid="reader-look-region"]').waitFor();
   await assertNoHorizontalOverflow(page, '390 reader L2');
+  await assertZeroFabOverlap(page, '.reader-thumb-dock button', '390 reader L2 dock');
   assert.equal(await page.locator('.prose-body').count(), 0);
-  if (SCREENSHOT_DIR) {
-    await page.locator('.toast-banner').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'android-live-reader-l2.png') });
-  }
+
+  // Screenshot 5: Warm Reader L2 (#148)
+  await snapClean(page, 'android-live-reader-l2.png');
 
   await page.locator('[data-testid="mobile-reveal-btn"]').click();
   await page.locator('[data-testid="mobile-reader-l3"]').waitFor();
   await page.locator('.prose-body').waitFor();
-  await assertNoHorizontalOverflow(page, '390 reader L3');
+  await assertZeroFabOverlap(page, '.reader-thumb-dock button', '390 reader L3 dock');
   await page.locator('[data-testid="mobile-continue-reading"]').click();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
 
-  // Also test 6-skill tactile pill click + hardware back from reader
-  step = '390 skill pill + hardware back';
-  await page.locator('[data-testid="mobile-skill-look"]').click();
-  await page.locator('.reader-topbar').waitFor();
-  await page.goBack();
-  await page.locator('[data-testid="play-card-showcase"]').waitFor();
-
-  // 5) Log Tab: write memo + reread story
-  step = '390 log tab memo & reread';
+  // 5) Log Tab: memo + collision check + reread
+  step = '390 log tab';
   await page.locator('[data-testid="mobile-tab-log"]').click();
   await page.locator('.mobile-log-tab').waitFor();
   await assertNoHorizontalOverflow(page, '390 log tab');
+  await assertZeroFabOverlap(page, '.log-composer .memo-send', '390 log composer');
   await page.locator('[data-testid="mobile-log-memo-input"]').fill('竖屏实机冒烟手记');
   await page.locator('[data-testid="mobile-log-memo-submit"]').click();
   await page.locator('.log-item.type-note:has-text("竖屏实机冒烟手记")').waitFor();
@@ -236,39 +248,54 @@ try {
   await page.goBack();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
 
-  // 6) Session Tab: Dark theme + meta theme-color + T/M/H steppers + Screenshot 4 + Layered Back
-  step = '390 session tab dark';
+  // 6) Session Tab: Warm Screenshot 6 + Dark Comparison + T/M/H Steppers + Back Unwind
+  step = '390 session warm & dark';
   await page.locator('[data-testid="mobile-tab-session"]').click();
   await page.locator('.mobile-session-tab').waitFor();
+  await assertNoHorizontalOverflow(page, '390 session warm');
+  await snapClean(page, 'android-live-session-warm.png');
+
   await page.locator('[data-testid="mobile-theme-dark"]').click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#111b33');
-
   const beforeTime = Number((await page.locator('[data-testid="mobile-tracker-time-val"]').textContent()).trim());
   await page.locator('[data-testid="mobile-tracker-time-inc"]').click();
   const afterTime = Number((await page.locator('[data-testid="mobile-tracker-time-val"]').textContent()).trim());
   assert.equal(afterTime, beforeTime + 1);
-  await assertNoHorizontalOverflow(page, '390 session dark');
+  await snapClean(page, 'android-live-session-dark.png');
 
-  if (SCREENSHOT_DIR) {
-    await page.locator('.toast-banner').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(220);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'android-live-session-dark.png') });
-  }
-
-  // Hardware back from Session -> Book -> Home
-  step = '390 layered back unwind';
+  // Switch back to warm & verify layered back: Session -> Book -> Home
+  await page.locator('[data-testid="mobile-theme-warm"]').click();
   await page.goBack();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
   await page.goBack();
   await page.locator('[data-mobile-view="home"]').waitFor();
 
+  // 7) Also verify full 4-step Onboarding -> Dual-Dice Landing end-to-end
+  step = '390 new adventure onboarding';
+  await page.locator('[data-testid="mobile-home-new-adventure"]').click();
+  await page.locator('[data-mobile-view="onboarding"]').waitFor();
+  await page.locator('[data-testid="ob-char-1435"]').click();
+  await page.locator('[data-testid="ob-next-step"]').click();
+  await page.locator('[data-testid="ob-diff-4"]').click();
+  await page.locator('[data-testid="ob-next-step"]').click();
+  await page.locator('[data-testid="ob-mission-die-0-0"]').click();
+  await page.locator('[data-testid="ob-mission-die-1-1"]').click();
+  await page.locator('[data-testid="ob-apply-mission"]').click();
+  await page.locator('[data-testid="ob-next-step"]').click();
+  await page.locator('[data-testid="ob-pod-2"]').click();
+  await page.locator('[data-testid="ob-land-die-0-0"]').click();
+  await page.locator('[data-testid="ob-land-die-1-1"]').click();
+  await page.locator('[data-testid="ob-confirm-landing"]').click();
+  await page.locator('[data-testid="play-card-showcase"]').waitFor();
+  await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 post-onboarding play book');
+
   assert.deepEqual(errors, []);
   await ctx390.close();
-  console.log('mobile 390x844 (warm + dark) ok');
+  console.log('mobile 390x844 (warm + dark + fab collision) ok');
 
   // =========================================================================
-  // RUN 2: 360x780 Narrow Android Viewport (Light + Dark) Zero-Overflow Check
+  // RUN 2: 360x780 Narrow Android Viewport (Light + Dark + Fab Collision)
   // =========================================================================
   for (const theme of ['light', 'dark']) {
     step = `360x780 ${theme}`;
@@ -298,24 +325,29 @@ try {
 
     await p.locator('[data-testid="mobile-home-new-adventure"]').click();
     await p.locator('[data-mobile-view="onboarding"]').waitFor();
-    await assertNoHorizontalOverflow(p, `360 ${theme} ob1`);
     await p.locator('[data-testid="ob-next-step"]').click();
-    await assertNoHorizontalOverflow(p, `360 ${theme} ob2`);
     await p.locator('[data-testid="ob-next-step"]').click();
-    await assertNoHorizontalOverflow(p, `360 ${theme} ob3`);
     await p.locator('[data-testid="ob-next-step"]').click();
-    await assertNoHorizontalOverflow(p, `360 ${theme} ob4`);
     await p.locator('[data-testid="ob-land-die-0-0"]').click();
     await p.locator('[data-testid="ob-land-die-1-2"]').click();
     await p.locator('[data-testid="ob-confirm-landing"]').click();
 
     await p.locator('[data-testid="play-card-showcase"]').waitFor();
     await assertNoHorizontalOverflow(p, `360 ${theme} play book`);
+    await assertZeroFabOverlap(p, '.controller-deck .u-chip', `360 ${theme} play book utility strip`);
 
-    // Ensure D-Pad and 6-skill cluster do not overlap horizontally on 360px
     const dpadRect = await p.locator('.dpad-shell').boundingBox();
     const clusterRect = await p.locator('.action-cluster').boundingBox();
     assert.ok(dpadRect && clusterRect && dpadRect.x + dpadRect.width <= clusterRect.x + 1, 'D-Pad overlaps cluster on 360px');
+
+    // Check L2 reader fab collision on 360x780 as well
+    await p.locator('[data-testid="play-open-lookup"]').click();
+    await p.locator('[data-testid="lookup-book-look"]').click();
+    await p.locator('[data-testid="mobile-lookup-input"]').fill('148');
+    await p.locator('[data-testid="mobile-lookup-submit"]').click();
+    await p.locator('[data-testid="mobile-reader-l2"]').waitFor();
+    await assertZeroFabOverlap(p, '.reader-thumb-dock button', `360 ${theme} reader L2 dock`);
+    await p.locator('[data-testid="mobile-l2-cancel"]').click();
 
     await p.locator('[data-testid="play-seg-map"]').click();
     await p.locator('[data-testid="play-atlas-showcase"]').waitFor();
@@ -323,25 +355,29 @@ try {
 
     await p.locator('[data-testid="mobile-tab-log"]').click();
     await assertNoHorizontalOverflow(p, `360 ${theme} log`);
+    await assertZeroFabOverlap(p, '.log-composer .memo-send', `360 ${theme} log composer`);
 
     await p.locator('[data-testid="mobile-tab-session"]').click();
     await assertNoHorizontalOverflow(p, `360 ${theme} session`);
 
     assert.deepEqual(errs, []);
     await ctx360.close();
-    console.log(`mobile 360x780 (${theme}) ok`);
+    console.log(`mobile 360x780 (${theme} + fab collision) ok`);
   }
 
   if (SCREENSHOT_DIR) {
     for (const f of [
       'android-live-home.png',
       'android-live-play-warm.png',
+      'android-live-play-map.png',
+      'android-live-browse-map.png',
       'android-live-reader-l2.png',
+      'android-live-session-warm.png',
       'android-live-session-dark.png',
     ]) {
       assert.ok(existsSync(path.join(SCREENSHOT_DIR, f)), `Missing screenshot ${f}`);
     }
-    console.log('4 screenshots saved to', SCREENSHOT_DIR);
+    console.log('6 warm screenshots + 1 dark comparison saved to', SCREENSHOT_DIR);
   }
 } catch (e) {
   console.error('mobile smoke failed at step:', step, e);

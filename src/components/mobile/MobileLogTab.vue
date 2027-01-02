@@ -4,6 +4,7 @@ import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { useMobileShell } from '@/composables/useMobileShell.js';
 import { BOOK_LABELS, formatLocNumber } from '@/core/dataStore.js';
+import MobileIcon from './MobileIcon.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -48,7 +49,7 @@ function formatTime(ts) {
 
 function describeEvent(ev) {
   if (ev.type === 'move') {
-    if (ev.reason === 'opening_landing') return `开局着陆 → 地点 #${formatLocNumber(ev.toLocId)}`;
+    if (ev.reason === 'opening_landing') return `开局着陆 · 地点 #${formatLocNumber(ev.toLocId)}`;
     const from = ev.fromLocId != null ? `#${formatLocNumber(ev.fromLocId)} → ` : '';
     const dir = ev.dir ? ` (${ev.dir})` : '';
     return `移动 ${from}#${formatLocNumber(ev.toLocId)}${dir}`;
@@ -93,11 +94,12 @@ function submitMemo() {
 
 <template>
   <div class="mobile-log-tab">
-    <!-- Top Safe-Area Header -->
+    <!-- Borderless Top Safe-Area Header -->
     <header class="log-topbar">
       <strong class="log-title">探索日志</strong>
       <button type="button" class="undo-btn" data-testid="mobile-log-undo" @click="store.undoLastEvent()">
-        ↶ 撤销上一步
+        <MobileIcon name="undo" :size="14" />
+        <span>撤销上一步</span>
       </button>
     </header>
 
@@ -127,7 +129,8 @@ function submitMemo() {
               class="op-pill"
               @click="locateOnAtlas(ev.toLocId)"
             >
-              ⌖ 定位星图
+              <MobileIcon name="map-pin" :size="13" />
+              <span>定位星图</span>
             </button>
             <button
               v-if="ev.type === 'move' && ev.toLocId != null && store.canInspectLocationCard(ev.toLocId)"
@@ -135,7 +138,8 @@ function submitMemo() {
               class="op-pill"
               @click="store.inspectLocationCard(ev.toLocId)"
             >
-              🖼 看牌
+              <MobileIcon name="card" :size="13" />
+              <span>看牌</span>
             </button>
             <button
               v-if="ev.type === 'story' && ev.uid"
@@ -144,7 +148,8 @@ function submitMemo() {
               data-testid="mobile-log-reread"
               @click="rereadStory(ev)"
             >
-              📖 重读
+              <MobileIcon name="book-open" :size="13" />
+              <span>重读</span>
             </button>
           </div>
         </article>
@@ -155,7 +160,7 @@ function submitMemo() {
       </div>
     </section>
 
-    <!-- Lower Anchored Filter Pills + Memo Composer -->
+    <!-- Lower Anchored Filter Pills + Memo Composer (generous clearance above center fab) -->
     <section class="log-composer">
       <div class="filter-strip" role="tablist" aria-label="日志筛选">
         <button
@@ -198,9 +203,8 @@ function submitMemo() {
 
 .log-topbar {
   flex: 0 0 auto;
-  padding: max(10px, env(safe-area-inset-top)) 14px 9px;
-  background: var(--page);
-  border-bottom: 1px solid var(--border);
+  padding: max(10px, env(safe-area-inset-top)) 14px 6px;
+  background: var(--bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -208,25 +212,28 @@ function submitMemo() {
 }
 
 .log-title {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 850;
   color: var(--ink);
 }
 
 .undo-btn {
   min-height: 34px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 700;
-  background: var(--shade);
+  font-weight: 750;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(77, 60, 40, 0.06);
 }
 
 .log-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 12px 14px;
+  padding: 8px 14px 14px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -245,7 +252,7 @@ function submitMemo() {
 
 .log-item {
   padding: 10px 12px;
-  border-radius: 13px;
+  border-radius: 14px;
   background: var(--card);
   border: 1px solid var(--border);
   border-left: 3.5px solid var(--border);
@@ -284,8 +291,8 @@ function submitMemo() {
   min-height: 30px;
   padding: 3px 10px;
   border-radius: 999px;
-  border: none;
-  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  border: 1px solid var(--border);
+  background: var(--page);
   color: var(--ink);
   font-size: 11.5px;
   font-weight: 700;
@@ -300,12 +307,15 @@ function submitMemo() {
 /* Lower Anchored Composer */
 .log-composer {
   flex: 0 0 auto;
-  background: var(--page);
-  border-top: 1px solid var(--border);
-  padding: 8px 12px 10px;
+  background: var(--card);
+  border-top: 1px solid rgba(144, 116, 77, 0.14);
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+  padding: 10px 14px 22px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-shadow: 0 -4px 14px rgba(77, 60, 40, 0.05);
 }
 
 .filter-strip {
@@ -327,7 +337,7 @@ function submitMemo() {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  background: var(--card);
+  background: var(--page);
   color: var(--muted);
 }
 
@@ -348,6 +358,7 @@ function submitMemo() {
   border-radius: 12px;
   padding: 0 12px;
   font-size: 13.5px;
+  background: var(--page);
 }
 
 .memo-send {

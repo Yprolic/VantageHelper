@@ -10,6 +10,7 @@ import AtlasCanvas from '../AtlasCanvas.vue';
 import CostStrip from '../CostStrip.vue';
 import StoryTokens from '../StoryTokens.vue';
 import StampPicker from '../StampPicker.vue';
+import MobileIcon from './MobileIcon.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -42,10 +43,10 @@ function onCardImgError() {
 
 // D-Pad exit helpers (keys match DataStore.getLocationSafeSummary().exits)
 const DIRS = [
-  { dir: 'north', cls: 'up', tri: '▲', label: '向北' },
-  { dir: 'west', cls: 'left', tri: '◀', label: '向西' },
-  { dir: 'east', cls: 'right', tri: '▶', label: '向东' },
-  { dir: 'south', cls: 'down', tri: '▼', label: '向南' },
+  { dir: 'north', cls: 'up', icon: 'tri-up', label: '向北' },
+  { dir: 'west', cls: 'left', icon: 'tri-left', label: '向西' },
+  { dir: 'east', cls: 'right', icon: 'tri-right', label: '向东' },
+  { dir: 'south', cls: 'down', icon: 'tri-down', label: '向南' },
 ];
 
 function exitInfo(dir) {
@@ -57,11 +58,15 @@ function exitEnabled(dir) {
   return Boolean(ex && (ex.availability === 'direct_adjacent' || ex.availability === 'storybook'));
 }
 
+function exitIsStar(dir) {
+  return exitInfo(dir)?.availability === 'storybook';
+}
+
 function exitShortText(dir) {
   const ex = exitInfo(dir);
   if (!ex) return '';
   if (ex.availability === 'direct_adjacent') return formatLocNumber(ex.destination);
-  if (ex.availability === 'storybook') return '✳';
+  if (ex.availability === 'storybook') return '星号离开';
   return '';
 }
 
@@ -106,7 +111,7 @@ function submitLookup() {
   }
 }
 
-// Reader / Departure state helpers (shared semantics with StoryReader.vue)
+// Reader / Departure state helpers
 const s = computed(() => store.readerState);
 const revealedEntry = computed(() => s.value.revealedEntry);
 const selectedMeta = computed(() => s.value.selectedMeta);
@@ -196,7 +201,6 @@ function toggleChoice(idx) {
 function confirmMobileDeparture() {
   const ev = store.confirmDirectDeparture();
   if (ev) {
-    // Keep the player on the main A1 card screen rather than popping a modal over it
     store.cardExpandedId = null;
     mobile.setPlaySubView('card');
   }
@@ -238,7 +242,7 @@ const readerHeaderTitle = computed(() => {
     <!-- STATE A: LOCATION CONTROL (REFINED A1 HANDHELD SPLIT)     -->
     <!-- ========================================================= -->
     <template v-if="!mobile.isReaderActive.value">
-      <!-- Minimal Safe-Area Top Bar -->
+      <!-- Borderless Minimal Safe-Area Top Bar -->
       <header class="play-topbar">
         <div class="tb-left">
           <button
@@ -248,7 +252,7 @@ const readerHeaderTitle = computed(() => {
             data-testid="play-home-btn"
             @click="mobile.goHome()"
           >
-            ⌂
+            <MobileIcon name="home" :size="17" />
           </button>
 
           <strong class="loc-id" data-testid="play-loc-id">
@@ -312,7 +316,7 @@ const readerHeaderTitle = computed(() => {
               <div v-else-if="missingPack" class="card-fallback-box">
                 <strong>尚未导入离线卡图资源包</strong>
                 <p>故事书与星图均可用；导入一次资源包即可查看高清地点卡与原书 PDF。</p>
-                <button type="button" class="primary" @click="mediaPack.openModal()">导入离线资源包 →</button>
+                <button type="button" class="primary" @click="mediaPack.openModal()">导入离线资源包</button>
               </div>
               <div v-else class="card-fallback-box">
                 <strong>地点 #{{ formatLocNumber(loc.id) }}</strong>
@@ -331,7 +335,7 @@ const readerHeaderTitle = computed(() => {
                 :title="store.cardFilterEnabled ? '校准提亮：开' : '原图'"
                 @click.stop="store.cardFilterEnabled = !store.cardFilterEnabled"
               >
-                ☀
+                <MobileIcon name="sun" :size="16" />
               </button>
               <button
                 type="button"
@@ -340,13 +344,13 @@ const readerHeaderTitle = computed(() => {
                 data-testid="play-card-expand"
                 @click.stop="store.inspectLocationCard(loc.id)"
               >
-                ⤢
+                <MobileIcon name="expand" :size="15" />
               </button>
             </div>
           </div>
 
           <div v-else class="unlanded-showcase">
-            <div class="unlanded-star">✧</div>
+            <MobileIcon name="sparkle" :size="28" class="unlanded-icon" />
             <h3>尚未着陆</h3>
             <p>完成 4 步开局指引，选定角色、难度、使命与逃生舱落点。</p>
             <button
@@ -354,7 +358,8 @@ const readerHeaderTitle = computed(() => {
               class="primary unlanded-btn"
               @click="mobile.openOnboarding({ startStep: 1, returnTo: 'play' })"
             >
-              前往开局指引 →
+              <span>前往开局指引</span>
+              <MobileIcon name="arrow-right" :size="15" />
             </button>
           </div>
         </template>
@@ -395,7 +400,7 @@ const readerHeaderTitle = computed(() => {
                 aria-label="居中当前位置"
                 @click="playAtlasRef?.centerActive()"
               >
-                ⌖
+                <MobileIcon name="target" :size="16" />
               </button>
               <button
                 type="button"
@@ -404,7 +409,7 @@ const readerHeaderTitle = computed(() => {
                 data-testid="play-atlas-fullscreen"
                 @click="mobile.mobileFullscreenMap.value = true"
               >
-                ⤢
+                <MobileIcon name="expand" :size="15" />
               </button>
             </div>
           </div>
@@ -427,7 +432,7 @@ const readerHeaderTitle = computed(() => {
               data-testid="dpad-pivot"
               @click="handlePivotClick"
             >
-              ●
+              <span class="pivot-dot" aria-hidden="true" />
             </button>
 
             <button
@@ -438,7 +443,7 @@ const readerHeaderTitle = computed(() => {
               :class="[
                 d.cls,
                 {
-                  star: exitInfo(d.dir)?.availability === 'storybook',
+                  star: exitIsStar(d.dir),
                   blocked: !exitEnabled(d.dir),
                 },
               ]"
@@ -447,12 +452,13 @@ const readerHeaderTitle = computed(() => {
               :data-testid="`dpad-${d.dir}`"
               @click="store.chooseExitDirection(d.dir)"
             >
-              <span class="dpad-tri">{{ d.tri }}</span>
-              <span v-if="exitEnabled(d.dir)" class="dpad-num">{{ exitShortText(d.dir) }}</span>
+              <MobileIcon :name="d.icon" :size="11" class="dpad-tri" />
+              <MobileIcon v-if="exitIsStar(d.dir)" name="asterisk" :size="11" :stroke-width="2.2" class="dpad-star-ico" />
+              <span v-else-if="exitEnabled(d.dir)" class="dpad-num">{{ exitShortText(d.dir) }}</span>
             </button>
           </div>
 
-          <!-- Right: 2x3 High-Saturation Tactile 6-Skill Pill Cluster -->
+          <!-- Right: 2x3 Calibrated F1 Six-Skill Pill Cluster -->
           <div class="action-cluster" role="group" aria-label="六技能故事书">
             <button
               v-for="(bookCode, i) in skills"
@@ -468,25 +474,26 @@ const readerHeaderTitle = computed(() => {
           </div>
         </div>
 
-        <!-- Slim Utility Capsule Row -->
+        <!-- Slim Utility Capsule Row (SVG Icons, Warm Ivory Harmonized, Zero Overlap) -->
         <div class="util-strip">
           <button
             type="button"
-            class="u-chip accent"
+            class="u-chip lookup-chip"
             data-testid="play-open-lookup"
             @click="mobile.openLookupSheet()"
           >
-            📖 查编号 / 书目
+            <MobileIcon name="book-search" :size="16" />
+            <span>查书</span>
           </button>
           <button
             type="button"
-            class="u-chip"
-            :class="{ ready: Boolean(store.recentDirectMove) }"
+            class="u-chip undo-chip"
             :disabled="!store.recentDirectMove"
             data-testid="play-undo-move"
             @click="store.recentDirectMove && store.undoLastEvent(store.recentDirectMove.id)"
           >
-            ↶ 撤销
+            <MobileIcon name="undo" :size="15" />
+            <span>撤销</span>
           </button>
         </div>
       </section>
@@ -500,7 +507,8 @@ const readerHeaderTitle = computed(() => {
             class="fs-close-btn"
             @click="mobile.mobileFullscreenMap.value = false"
           >
-            ← 返回操作台
+            <MobileIcon name="back" :size="15" />
+            <span>返回操作台</span>
           </button>
           <div class="atlas-mode-seg">
             <button type="button" :class="{ on: store.mode === 'session' }" @click="store.setMode('session')">
@@ -529,7 +537,9 @@ const readerHeaderTitle = computed(() => {
           <div class="sheet-grab" />
           <div class="sheet-head">
             <strong>查阅故事书 / 编号</strong>
-            <button type="button" class="sheet-close" aria-label="关闭" @click="mobile.closeLookupSheet()">×</button>
+            <button type="button" class="sheet-close" aria-label="关闭" @click="mobile.closeLookupSheet()">
+              <MobileIcon name="close" :size="16" />
+            </button>
           </div>
 
           <div class="book-grid">
@@ -562,14 +572,20 @@ const readerHeaderTitle = computed(() => {
           </form>
 
           <div class="lookup-ref-row">
-            <button type="button" class="ghost ref-btn" @click="store.openPdf('world', 1)">万境之书 PDF ↗</button>
-            <button type="button" class="ghost ref-btn" @click="store.openPdf('rulebook', 1)">中文规则书 PDF ↗</button>
+            <button type="button" class="ref-btn" @click="store.openPdf('world', 1)">
+              <MobileIcon name="book-open" :size="14" />
+              <span>万境之书 PDF</span>
+            </button>
+            <button type="button" class="ref-btn" @click="store.openPdf('rulebook', 1)">
+              <MobileIcon name="book-open" :size="14" />
+              <span>中文规则书 PDF</span>
+            </button>
           </div>
 
           <button
             v-if="store.currentLocId != null"
             type="button"
-            class="ghost ref-opening-btn"
+            class="ref-opening-btn"
             @click="
               mobile.closeLookupSheet();
               mobile.openOnboarding({ startStep: 1, returnTo: 'play' });
@@ -592,7 +608,8 @@ const readerHeaderTitle = computed(() => {
           data-testid="reader-back-card"
           @click="store.resetReader()"
         >
-          ← 回地点卡
+          <MobileIcon name="back" :size="16" />
+          <span>回地点卡</span>
         </button>
         <strong class="rb-title">{{ readerHeaderTitle }}</strong>
         <span v-if="lookRegion" class="reg-dot" data-testid="reader-look-region">{{ lookRegion }}</span>
@@ -604,7 +621,7 @@ const readerHeaderTitle = computed(() => {
         <!-- B1: Direct Departure / Panel -->
         <template v-if="store.departureState.panel || store.departureState.pending">
           <div v-if="!store.departureState.pending" class="reader-card-stack">
-            <p class="muted-note">数字方向为 1 费移动；星号（✳）方向请查阅离开故事书。</p>
+            <p class="muted-note">数字方向为 1 费移动；星号方向请查阅离开故事书。</p>
             <button
               v-for="ex in Object.values(store.currentSafeLocation?.exits || {})"
               :key="ex.dir"
@@ -619,7 +636,7 @@ const readerHeaderTitle = computed(() => {
                   ex.availability === 'direct_adjacent'
                     ? '前往 ' + formatLocNumber(ex.destination)
                     : ex.availability === 'storybook'
-                      ? '✳ 查离开故事书'
+                      ? '查离开故事书'
                       : '此向不通'
                 }}
               </span>
@@ -630,7 +647,7 @@ const readerHeaderTitle = computed(() => {
             <div class="entry-head">
               <strong class="entry-num">#{{ formatLocNumber(store.currentLocId) }}</strong>
               <span class="skill-pill" style="--sk-color: var(--sk-depart)">
-                向{{ DIR_LABELS[store.departureState.pending.direction][0] }}移动 →
+                向{{ DIR_LABELS[store.departureState.pending.direction][0] }}移动 ·
                 {{ formatLocNumber(store.departureState.pending.destination) }}
               </span>
             </div>
@@ -659,7 +676,10 @@ const readerHeaderTitle = computed(() => {
                 <span class="branch-book">{{ c.bookLabel }}</span>
                 <span v-if="c.printedVerb" class="branch-dir">· {{ c.printedVerb }}</span>
                 <span v-if="c.directionLabel" class="branch-dir">{{ c.directionLabel }}</span>
-                <span class="branch-arrow">选择 →</span>
+                <span class="branch-arrow">
+                  <span>选择</span>
+                  <MobileIcon name="chevron-right" :size="14" />
+                </span>
               </div>
               <div class="branch-heading">
                 <StoryTokens
@@ -700,7 +720,9 @@ const readerHeaderTitle = computed(() => {
 
             <div class="seal" role="region" aria-label="正文已封印，掷骰后展开">
               <i></i><i></i><i></i><i></i>
-              <div class="orbit" aria-hidden="true">✧</div>
+              <div class="orbit" aria-hidden="true">
+                <MobileIcon name="sparkle" :size="44" :stroke-width="1.3" />
+              </div>
               <div class="seal-caption">
                 <strong>正文已封印（掷骰前防剧透）</strong>
                 <span>完成实体掷骰后点击下方大按钮揭示</span>
@@ -767,7 +789,7 @@ const readerHeaderTitle = computed(() => {
                         <StoryTokens :text="item.prompt" :refs="revealedEntry.refs" @ref-click="handleRefClick" />
                       </span>
                       <span class="choice-state">
-                        {{ showAllChoices || revealedChoiceIndexes.has(idx) ? '已揭示' : '展开 →' }}
+                        {{ showAllChoices || revealedChoiceIndexes.has(idx) ? '已揭示' : '展开' }}
                       </span>
                     </button>
                     <div v-if="showAllChoices || revealedChoiceIndexes.has(idx)" class="choice-outcome">
@@ -789,7 +811,7 @@ const readerHeaderTitle = computed(() => {
         </Transition>
       </section>
 
-      <!-- Lower Fixed Thumb Action Bar (directly above bottom 3 Tab bar) -->
+      <!-- Lower Fixed Thumb Action Bar (generous bottom clearance above center fab) -->
       <section class="reader-thumb-dock">
         <!-- Direct Move Pending -->
         <template v-if="store.departureState.pending">
@@ -799,17 +821,22 @@ const readerHeaderTitle = computed(() => {
             data-testid="mobile-confirm-departure"
             @click="confirmMobileDeparture"
           >
-            确认前往 {{ formatLocNumber(store.departureState.pending.destination) }} →
+            <span>确认前往 {{ formatLocNumber(store.departureState.pending.destination) }}</span>
+            <MobileIcon name="arrow-right" :size="16" />
           </button>
           <div class="sub-cta-row">
-            <button type="button" class="sub-cta" @click="store.resetReader()">取消移动</button>
+            <button type="button" class="sub-cta" @click="store.resetReader()">
+              <MobileIcon name="undo" :size="15" />
+              <span>取消移动</span>
+            </button>
             <button
               v-if="store.canInspectLocationCard(store.departureState.pending.destination)"
               type="button"
               class="sub-cta"
               @click="store.inspectLocationCard(store.departureState.pending.destination)"
             >
-              查看原图
+              <MobileIcon name="card" :size="15" />
+              <span>查看原图</span>
             </button>
           </div>
         </template>
@@ -841,7 +868,8 @@ const readerHeaderTitle = computed(() => {
               data-testid="mobile-l2-cancel"
               @click="store.resetReader()"
             >
-              ↶ 误点撤销
+              <MobileIcon name="undo" :size="15" />
+              <span>误点撤销</span>
             </button>
             <button
               v-if="s.candidates.length > 1"
@@ -849,7 +877,7 @@ const readerHeaderTitle = computed(() => {
               class="sub-cta"
               @click="store.backToL1()"
             >
-              重选分支
+              <span>重选分支</span>
             </button>
           </div>
         </template>
@@ -864,7 +892,8 @@ const readerHeaderTitle = computed(() => {
               class="big-cta dest-cta"
               @click="handleRefClick({ refType: 'location', id: lid })"
             >
-              前往地点 {{ formatLocNumber(lid) }} →
+              <span>前往地点 {{ formatLocNumber(lid) }}</span>
+              <MobileIcon name="arrow-right" :size="16" />
             </button>
           </div>
           <div class="sub-cta-row">
@@ -882,7 +911,8 @@ const readerHeaderTitle = computed(() => {
               class="sub-cta"
               @click="store.undoLastEvent(s.committedEventId)"
             >
-              撤销此步
+              <MobileIcon name="undo" :size="15" />
+              <span>撤销此步</span>
             </button>
             <button
               v-if="store.db?.getPdfs().some((p) => p.code === revealedEntry.book)"
@@ -890,7 +920,8 @@ const readerHeaderTitle = computed(() => {
               class="sub-cta"
               @click="store.openPdf(revealedEntry.book, revealedEntry.page)"
             >
-              原书 P.{{ revealedEntry.page || 1 }}
+              <MobileIcon name="book-open" :size="15" />
+              <span>原书 P.{{ revealedEntry.page || 1 }}</span>
             </button>
           </div>
         </template>
@@ -909,12 +940,11 @@ const readerHeaderTitle = computed(() => {
   overflow: hidden;
 }
 
-/* ===== STATE A: MINIMAL TOP BAR ===== */
+/* ===== STATE A: BORDERLESS MINIMAL TOP BAR ===== */
 .play-topbar {
   flex: 0 0 auto;
-  padding: max(8px, env(safe-area-inset-top)) 12px 8px;
-  background: var(--page);
-  border-bottom: 1px solid var(--border);
+  padding: max(10px, env(safe-area-inset-top)) 14px 6px;
+  background: var(--bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -924,26 +954,24 @@ const readerHeaderTitle = computed(() => {
 .tb-left {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
 .tb-icon-btn {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border-radius: 999px;
-  border: none;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  border: 1px solid var(--border);
+  background: var(--card);
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 800;
-  box-shadow: none;
+  box-shadow: 0 1px 4px rgba(77, 60, 40, 0.08);
   flex: 0 0 auto;
 }
 
 .loc-id {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 900;
   color: var(--ink);
   letter-spacing: -0.02em;
@@ -967,8 +995,9 @@ const readerHeaderTitle = computed(() => {
   display: inline-flex;
   padding: 2px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 10%, var(--card));
+  background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(77, 60, 40, 0.06);
   flex: 0 0 auto;
 }
 
@@ -976,7 +1005,7 @@ const readerHeaderTitle = computed(() => {
   border: none;
   background: transparent;
   box-shadow: none;
-  padding: 5px 12px;
+  padding: 5px 13px;
   min-height: 28px;
   border-radius: 999px;
   font-size: 12px;
@@ -989,19 +1018,16 @@ const readerHeaderTitle = computed(() => {
   color: var(--page);
 }
 
-/* ===== UPPER HERO DISPLAY (~55-60% height) ===== */
+/* ===== UPPER HERO DISPLAY (~55-60% height, pure warm Swiss linen) ===== */
 .upper-hero {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 12px 10px;
+  padding: 6px 14px 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background:
-    radial-gradient(circle at 22% 18%, rgba(197, 155, 56, 0.13), transparent 55%),
-    radial-gradient(circle at 82% 82%, color-mix(in srgb, var(--ink) 10%, transparent), transparent 50%),
-    var(--bg);
+  background: linear-gradient(180deg, var(--bg) 0%, var(--page) 100%);
   overflow: hidden;
 }
 
@@ -1020,8 +1046,8 @@ const readerHeaderTitle = computed(() => {
   max-height: calc(100% - 42px);
   border-radius: 16px;
   overflow: hidden;
-  border: 2px solid color-mix(in srgb, var(--border) 115%, transparent);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+  border: 1.5px solid color-mix(in srgb, var(--border) 115%, transparent);
+  box-shadow: 0 10px 24px rgba(77, 60, 40, 0.16);
   background: #1c1916;
   display: flex;
   align-items: center;
@@ -1065,20 +1091,19 @@ const readerHeaderTitle = computed(() => {
   background: var(--card);
   color: var(--ink);
   border: 1px solid var(--border);
-  font-size: 14px;
-  box-shadow: var(--shadow);
+  box-shadow: 0 2px 6px rgba(77, 60, 40, 0.1);
 }
 
 .float-dot.active {
-  background: rgba(197, 155, 56, 0.24);
+  background: color-mix(in srgb, #c59b38 18%, var(--card));
   color: #8f6412;
   border-color: rgba(197, 155, 56, 0.55);
 }
 
 :root[data-theme='dark'] .float-dot.active {
-  background: rgba(252, 211, 77, 0.2);
-  color: #fcd34d;
-  border-color: rgba(252, 211, 77, 0.45);
+  background: rgba(223, 183, 83, 0.18);
+  color: #dfb753;
+  border-color: rgba(223, 183, 83, 0.45);
 }
 
 .card-fallback-box,
@@ -1108,12 +1133,11 @@ const readerHeaderTitle = computed(() => {
 .unlanded-showcase {
   border-radius: 18px;
   background: var(--card);
-  border: 1.5px solid var(--border);
+  border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
 
-.unlanded-star {
-  font-size: 28px;
+.unlanded-icon {
   color: var(--ink);
 }
 
@@ -1134,17 +1158,17 @@ const readerHeaderTitle = computed(() => {
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 16px;
+  border-radius: 18px;
   overflow: hidden;
-  border: 1.5px solid var(--border);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgba(77, 60, 40, 0.12);
 }
 
 .atlas-float-top {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+  top: 10px;
+  left: 10px;
+  right: 10px;
   z-index: 25;
   display: flex;
   align-items: center;
@@ -1171,11 +1195,11 @@ const readerHeaderTitle = computed(() => {
   border: none;
   background: transparent;
   box-shadow: none;
-  padding: 4px 10px;
+  padding: 4px 11px;
   min-height: 28px;
   border-radius: 999px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 750;
   color: var(--muted);
 }
 
@@ -1190,31 +1214,34 @@ const readerHeaderTitle = computed(() => {
 }
 
 .atlas-round-btn {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border-radius: 999px;
   background: var(--glass);
   backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   color: var(--ink);
-  font-size: 14px;
-  font-weight: 800;
   box-shadow: var(--shadow);
 }
 
 /* ===== LOWER REFINED A1 HANDHELD SPLIT DECK ===== */
 .controller-deck {
   flex: 0 0 auto;
-  background: var(--page);
-  border-top: 1px solid var(--border);
+  background: var(--card);
+  border-top: 1px solid rgba(144, 116, 77, 0.14);
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
-  padding: 12px 14px 10px;
+  padding: 12px 14px 24px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 -4px 14px rgba(15, 23, 42, 0.08);
+  gap: 11px;
+  box-shadow: 0 -4px 16px rgba(77, 60, 40, 0.06);
+}
+
+:root[data-theme='dark'] .controller-deck {
+  border-top-color: rgba(162, 202, 250, 0.14);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.3);
 }
 
 .handheld-row {
@@ -1229,20 +1256,20 @@ const readerHeaderTitle = computed(() => {
   --dpad-size: 132px;
   --dpad-arm: 44px;
   --dpad-inset: 8px;
-  --dpad-body: #134e4a;
-  --dpad-pivot-a: #0c3b38;
-  --dpad-pivot-b: #195f5a;
+  --dpad-body: #0e444a;
+  --dpad-pivot-a: #093236;
+  --dpad-pivot-b: #165960;
   position: relative;
   width: var(--dpad-size);
   height: var(--dpad-size);
   border-radius: 999px;
   background: radial-gradient(
     circle at 50% 45%,
-    color-mix(in srgb, var(--ink) 10%, transparent),
-    color-mix(in srgb, var(--ink) 4%, transparent) 68%,
+    rgba(144, 116, 77, 0.09),
+    rgba(144, 116, 77, 0.03) 68%,
     transparent 70%
   );
-  border: 1px solid var(--border);
+  border: 1px solid rgba(144, 116, 77, 0.18);
   flex: 0 0 auto;
 }
 
@@ -1250,6 +1277,13 @@ const readerHeaderTitle = computed(() => {
   --dpad-body: #184461;
   --dpad-pivot-a: #0f2c42;
   --dpad-pivot-b: #235d82;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(125, 211, 252, 0.1),
+    rgba(125, 211, 252, 0.03) 68%,
+    transparent 70%
+  );
+  border-color: rgba(162, 202, 250, 0.2);
 }
 
 .dpad-cross-v {
@@ -1261,8 +1295,8 @@ const readerHeaderTitle = computed(() => {
   border-radius: 12px;
   background: var(--dpad-body);
   box-shadow:
-    0 5px 12px rgba(14, 68, 74, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 5px 12px rgba(14, 68, 74, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .dpad-cross-h {
@@ -1274,8 +1308,8 @@ const readerHeaderTitle = computed(() => {
   border-radius: 12px;
   background: var(--dpad-body);
   box-shadow:
-    0 5px 12px rgba(14, 68, 74, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 5px 12px rgba(14, 68, 74, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .dpad-pivot {
@@ -1288,11 +1322,16 @@ const readerHeaderTitle = computed(() => {
   padding: 0;
   border-radius: 999px;
   background: radial-gradient(circle at 38% 35%, var(--dpad-pivot-a), var(--dpad-pivot-b));
-  border: 1.5px solid rgba(243, 237, 222, 0.24);
+  border: 1.5px solid rgba(255, 251, 242, 0.22);
   z-index: 5;
-  color: rgba(243, 237, 222, 0.78);
-  font-size: 9px;
   box-shadow: none;
+}
+
+.pivot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 251, 242, 0.72);
 }
 
 .dpad-pivot:active:not(:disabled) {
@@ -1312,7 +1351,7 @@ const readerHeaderTitle = computed(() => {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  color: #faf6ec;
+  color: #fffbf2;
   font-weight: 850;
   line-height: 1.02;
 }
@@ -1351,7 +1390,7 @@ const readerHeaderTitle = computed(() => {
 }
 
 .dpad-arm.star {
-  color: #fcd34d;
+  color: #f4d378;
 }
 
 .dpad-arm.blocked {
@@ -1359,8 +1398,11 @@ const readerHeaderTitle = computed(() => {
 }
 
 .dpad-tri {
-  font-size: 9px;
   opacity: 0.88;
+}
+
+.dpad-star-ico {
+  margin-top: 1px;
 }
 
 .dpad-num {
@@ -1368,7 +1410,7 @@ const readerHeaderTitle = computed(() => {
   letter-spacing: -0.02em;
 }
 
-/* Right 2x3 Tactile Six-Skill Pill Cluster */
+/* Right 2x3 Calibrated F1 Six-Skill Pill Cluster */
 .action-cluster {
   flex: 1 1 auto;
   min-width: 0;
@@ -1386,7 +1428,7 @@ const readerHeaderTitle = computed(() => {
   font-size: 12.5px;
   font-weight: 800;
   box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.16),
+    0 2px 6px rgba(32, 24, 14, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
   overflow: hidden;
 }
@@ -1397,52 +1439,59 @@ const readerHeaderTitle = computed(() => {
   white-space: nowrap;
 }
 
-.gp-move { background: #2563eb; }
-.gp-look { background: #9333ea; }
-.gp-engage { background: #ea580c; }
-.gp-help { background: #16a34a; }
-.gp-take { background: #ca8a04; }
-.gp-overpower { background: #dc2626; }
+.gp-move { background: var(--sk-move); }
+.gp-look { background: var(--sk-look); }
+.gp-engage { background: var(--sk-engage); }
+.gp-help { background: var(--sk-help); }
+.gp-take { background: var(--sk-take); }
+.gp-overpower { background: var(--sk-overpower); }
 
-/* Slim Utility Capsule Row */
+/* Slim Utility Capsule Row (Harmonized Warm Ivory Surface + Vector SVG) */
 .util-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .u-chip {
   flex: 1;
-  height: 34px;
-  border: none;
+  height: 38px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: var(--card);
+  border: 1px solid var(--border);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
+  gap: 6px;
+  box-shadow: 0 2px 6px rgba(77, 60, 40, 0.08);
+}
+
+.u-chip.lookup-chip {
+  flex: 1.35;
+  border-color: rgba(197, 155, 56, 0.48);
+}
+
+.u-chip.undo-chip:disabled {
+  opacity: 0.4;
+  background: var(--card);
+  color: var(--ink);
   box-shadow: none;
 }
 
-.u-chip.accent {
-  flex: 1.55;
-  background: rgba(197, 155, 56, 0.22);
-  color: #7c560d;
+:root[data-theme='dark'] .u-chip {
+  background: var(--page);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
 
-:root[data-theme='dark'] .u-chip.accent {
-  background: rgba(252, 211, 77, 0.18);
-  color: #fcd34d;
-}
-
-.u-chip.ready {
-  background: color-mix(in srgb, var(--ink) 16%, transparent);
+:root[data-theme='dark'] .u-chip.lookup-chip {
+  border-color: rgba(223, 183, 83, 0.42);
 }
 
 /* 360px Narrow Android Tuning */
 @media (max-width: 375px) {
   .controller-deck {
-    padding: 10px 10px 8px;
-    gap: 8px;
+    padding: 10px 10px 22px;
+    gap: 9px;
   }
   .handheld-row {
     gap: 9px;
@@ -1466,6 +1515,10 @@ const readerHeaderTitle = computed(() => {
   }
   .action-cluster {
     gap: 6px;
+  }
+  .u-chip {
+    height: 36px;
+    font-size: 12.5px;
   }
 }
 
@@ -1507,7 +1560,7 @@ const readerHeaderTitle = computed(() => {
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(15, 23, 42, 0.52);
+  background: rgba(15, 23, 42, 0.5);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: flex-end;
@@ -1519,11 +1572,11 @@ const readerHeaderTitle = computed(() => {
   border-top: 1px solid var(--border);
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
-  padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+  padding: 10px 16px max(18px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 11px;
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.22);
 }
 
 .sheet-grab {
@@ -1547,7 +1600,6 @@ const readerHeaderTitle = computed(() => {
   height: 34px;
   padding: 0;
   border-radius: 999px;
-  font-size: 18px;
 }
 
 .book-grid {
@@ -1611,15 +1663,17 @@ const readerHeaderTitle = computed(() => {
 .ref-opening-btn {
   min-height: 38px;
   font-size: 12.5px;
+  font-weight: 700;
   border-radius: 10px;
+  background: var(--page);
+  color: var(--ink);
 }
 
-/* ===== STATE B: READER / DEPARTURE ===== */
+/* ===== STATE B: BORDERLESS READER / DEPARTURE ===== */
 .reader-topbar {
   flex: 0 0 auto;
-  padding: max(8px, env(safe-area-inset-top)) 12px 8px;
-  background: var(--page);
-  border-bottom: 1px solid var(--border);
+  padding: max(10px, env(safe-area-inset-top)) 14px 6px;
+  background: var(--bg);
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -1630,7 +1684,7 @@ const readerHeaderTitle = computed(() => {
   border: none;
   background: transparent;
   box-shadow: none;
-  padding: 5px 6px;
+  padding: 5px 4px;
   min-height: 34px;
   font-size: 13px;
   font-weight: 800;
@@ -1639,7 +1693,7 @@ const readerHeaderTitle = computed(() => {
 
 .rb-title {
   text-align: center;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 850;
   color: var(--ink);
   overflow: hidden;
@@ -1656,7 +1710,7 @@ const readerHeaderTitle = computed(() => {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px 14px 16px;
+  padding: 10px 14px 16px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1758,6 +1812,9 @@ const readerHeaderTitle = computed(() => {
   margin-left: auto;
   color: var(--ink);
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .branch-heading {
@@ -1796,7 +1853,7 @@ const readerHeaderTitle = computed(() => {
   display: grid;
   place-items: center;
   background: linear-gradient(120deg, #f3e8d1, #fcf6e8 66%, #eee1cb);
-  border: 1px solid rgba(200, 172, 130, 0.42);
+  border: 1px solid rgba(200, 172, 130, 0.4);
   border-radius: 14px;
   overflow: hidden;
   padding: 18px;
@@ -1847,19 +1904,18 @@ const readerHeaderTitle = computed(() => {
 
 :root[data-theme='dark'] .seal {
   background: radial-gradient(circle, #18415a, #0f192f 64%);
-  border: 1px solid rgba(236, 193, 118, 0.44);
+  border: 1px solid rgba(223, 183, 83, 0.44);
 }
 
 :root[data-theme='dark'] .orbit {
   display: grid;
   place-items: center;
-  color: #fcd685;
+  color: #dfb753;
   position: absolute;
   width: 148px;
   height: 148px;
   border-radius: 50%;
-  border: 1px solid rgba(239, 195, 118, 0.42);
-  font-size: 46px;
+  border: 1px solid rgba(223, 183, 83, 0.4);
   opacity: 0.35;
 }
 
@@ -1872,7 +1928,7 @@ const readerHeaderTitle = computed(() => {
   gap: 4px;
   padding: 10px 14px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--card) 90%, transparent);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
   border: 1px solid var(--border);
 }
 
@@ -2000,18 +2056,22 @@ const readerHeaderTitle = computed(() => {
   font-size: 13.5px;
 }
 
-/* Lower Fixed Thumb Action Bar */
+/* Lower Fixed Thumb Action Bar (generous 24px bottom clearance above center fab) */
 .reader-thumb-dock {
   flex: 0 0 auto;
-  background: var(--page);
-  border-top: 1px solid var(--border);
+  background: var(--card);
+  border-top: 1px solid rgba(144, 116, 77, 0.14);
   border-top-left-radius: 20px;
   border-top-right-radius: 20px;
-  padding: 10px 14px 10px;
+  padding: 12px 14px 24px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  box-shadow: 0 -4px 14px rgba(15, 23, 42, 0.08);
+  gap: 8px;
+  box-shadow: 0 -4px 16px rgba(77, 60, 40, 0.06);
+}
+
+:root[data-theme='dark'] .reader-thumb-dock {
+  border-top-color: rgba(162, 202, 250, 0.14);
 }
 
 .big-cta {
@@ -2032,23 +2092,31 @@ const readerHeaderTitle = computed(() => {
 }
 
 .dest-cta {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--sk-depart);
+  border-color: var(--sk-depart);
   color: #ffffff;
 }
 
 .sub-cta-row {
   display: flex;
-  gap: 7px;
+  gap: 8px;
 }
 
 .sub-cta {
   flex: 1;
-  min-height: 38px;
-  border-radius: 11px;
+  min-height: 40px;
+  border-radius: 999px;
   background: var(--card);
-  font-size: 12.5px;
-  font-weight: 700;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 750;
+  gap: 6px;
+  box-shadow: 0 1px 4px rgba(77, 60, 40, 0.06);
+}
+
+:root[data-theme='dark'] .sub-cta {
+  background: var(--page);
 }
 
 .sub-cta.full {
