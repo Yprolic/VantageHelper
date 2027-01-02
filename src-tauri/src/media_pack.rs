@@ -25,6 +25,7 @@ pub const TEMP_ZIP_NAME: &str = "media-pack.import.tmp.zip";
 const COPY_BUF_SIZE: usize = 64 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RANGE_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_IPC_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -764,7 +765,14 @@ pub fn read_pack_asset_slice(
     raw_uri_path: &str,
     range_header: Option<&str>,
 ) -> Result<AssetSliceResponse, u16> {
-    let trimmed = raw_uri_path.strip_prefix('/').unwrap_or(raw_uri_path);
+    let without_query = raw_uri_path
+        .split('?')
+        .next()
+        .unwrap_or(raw_uri_path)
+        .split('#')
+        .next()
+        .unwrap_or(raw_uri_path);
+    let trimmed = without_query.strip_prefix('/').unwrap_or(without_query);
     let decoded = percent_decode_utf8(trimmed).map_err(|_| 400u16)?;
     let norm = sanitize_rel_path(&decoded, true).ok_or(403u16)?;
     let full = pack_root(base_dir).join(&norm);
@@ -798,6 +806,50 @@ pub fn read_pack_asset_slice(
         total_size,
         body,
     })
+}
+
+/// Zero-dependency RFC 4648 standard Base64 encoder for IPC image fallback (`data:` URLs).
+pub fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Read an installed card/thumb image as a `data:<mime>;base64,...` URL over Tauri IPC.
+/// Provides a guaranteed fallback on Android WebViews where custom HTTP protocol requests
+/// (`http://vantage-pack.localhost/...`) may be blocked by cleartext or OEM policies.
+pub fn read_pack_image_data_url(base_dir: &Path, raw_rel: &str) -> Result<String, String> {
+    let norm = sanitize_rel_path(raw_rel, false)
+        .ok_or_else(|| "非法的资源相对路径".to_string())?;
+    if !norm.starts_with("cards/") && !norm.starts_with("thumbs/") {
+        return Err("IPC 兜底仅支持读取卡图与缩略图资源".to_string());
+    }
+    let full = resolve_installed_asset_path(base_dir, &norm)?;
+    let meta = fs::metadata(&full).map_err(|e| format!("无法读取资源元信息: {}", e))?;
+    if meta.len() > MAX_IPC_IMAGE_BYTES {
+        return Err("资源图片体积超出安全上限".to_string());
+    }
+    let bytes = fs::read(&full).map_err(|e| format!("读取资源图片失败: {}", e))?;
+    let mime = mime_type_for_path(&norm);
+    Ok(format!("data:{};base64,{}", mime, encode_base64(&bytes)))
 }
 
 /// Copy a non-seekable reader (e.g. cloud SAF stream on Android) into a temp zip file

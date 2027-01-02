@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { useMobileShell } from '@/composables/useMobileShell.js';
+import { useCardImage } from '@/composables/useCardImage.js';
 import { BOOK_LABELS, DIR_LABELS, formatLocNumber } from '@/core/dataStore.js';
 import { skills, verbs } from '@/core/art.js';
 import { parseChoiceBlock, BOOK_META } from '@/core/storyFormat.js';
@@ -19,27 +20,16 @@ const mobile = useMobileShell(store, mediaPack);
 const playAtlasRef = ref(null);
 const fullscreenAtlasRef = ref(null);
 
-// Card artwork display
-const imgSrc = ref('');
-const imgError = ref(false);
+// Card artwork display (unified Android Tauri protocol + IPC fallback + async mediaPack readiness)
 const loc = computed(() => store.currentSafeLocation);
-const missingPack = computed(() => mediaPack.native && !mediaPack.available);
-
-watch(
-  () => [loc.value?.id, mediaPack.available, mediaPack.versionTick],
-  () => {
-    const card = loc.value;
-    imgSrc.value = card ? mediaPack.resolveAsset(card.image || card.thumb) : '';
-    imgError.value = !imgSrc.value;
-  },
-  { immediate: true },
-);
-
-function onCardImgError() {
-  const thumb = mediaPack.resolveAsset(loc.value?.thumb);
-  if (thumb && imgSrc.value !== thumb) imgSrc.value = thumb;
-  else imgError.value = true;
-}
+const {
+  imgSrc,
+  imgError,
+  imgLoading,
+  missingPack,
+  onImgError: onCardImgError,
+  retry: retryCardImg,
+} = useCardImage(loc, { preferThumb: false, mediaPack });
 
 // D-Pad exit helpers (keys match DataStore.getLocationSafeSummary().exits)
 const DIRS = [
@@ -304,7 +294,7 @@ const readerHeaderTitle = computed(() => {
           <div v-if="loc" class="card-stage-wrap" data-testid="play-card-showcase">
             <div class="big-card-frame">
               <img
-                v-if="!imgError"
+                v-if="imgSrc && !imgError"
                 :key="imgSrc"
                 :src="imgSrc"
                 :alt="`地点 ${formatLocNumber(loc.id)} 地点卡`"
@@ -313,6 +303,10 @@ const readerHeaderTitle = computed(() => {
                 @click="store.inspectLocationCard(loc.id)"
                 @error="onCardImgError"
               />
+              <div v-else-if="imgLoading" class="card-fallback-box card-loading-box">
+                <strong>地点 #{{ formatLocNumber(loc.id) }}</strong>
+                <p>正在加载本地卡图…</p>
+              </div>
               <div v-else-if="missingPack" class="card-fallback-box">
                 <strong>尚未导入离线卡图资源包</strong>
                 <p>故事书与星图均可用；导入一次资源包即可查看高清地点卡与原书 PDF。</p>
@@ -321,6 +315,12 @@ const readerHeaderTitle = computed(() => {
               <div v-else class="card-fallback-box">
                 <strong>地点 #{{ formatLocNumber(loc.id) }}</strong>
                 <p>原图暂不可用，请检查本地资源包</p>
+                <div class="fallback-actions">
+                  <button type="button" class="primary fallback-btn" @click="retryCardImg()">重试加载</button>
+                  <button v-if="mediaPack.canManage" type="button" class="fallback-btn ghost-light" @click="mediaPack.openModal()">
+                    检查资源包
+                  </button>
+                </div>
               </div>
 
               <span v-if="store.isArchived" class="archived-badge">只读归档</span>
@@ -1128,6 +1128,29 @@ const readerHeaderTitle = computed(() => {
   font-size: 12.5px;
   opacity: 0.85;
   max-width: 280px;
+}
+
+.fallback-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.fallback-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.fallback-btn.ghost-light {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
 }
 
 .unlanded-showcase {

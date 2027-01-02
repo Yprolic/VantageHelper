@@ -99,7 +99,7 @@ test('PDF opens directly with exact page without confirmation dialog', async (t)
   assert.equal(confirmCalls, 0);
   assert.deepEqual(
     opened,
-    [1, actual.page, 1].map((n) => '/tts_pack/' + pdf + '#page=' + n),
+    [1, actual.page, 1].map((n) => './tts_pack/' + pdf + '#page=' + n),
   );
 });
 

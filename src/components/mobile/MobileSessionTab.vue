@@ -281,8 +281,14 @@ const TRACKER_META = [
       <section class="m-card">
         <div class="card-head-row">
           <h4 style="margin: 0">三主题外观</h4>
-          <span v-if="mediaPack.native || !mediaPack.available" class="pack-badge" :class="{ ok: mediaPack.available }">
-            {{ mediaPack.available ? '资源包已就绪' : '轻量模式' }}
+          <span v-if="mediaPack.canManage" class="pack-badge" :class="{ ok: mediaPack.available }">
+            {{
+              mediaPack.isChecking
+                ? '检测中'
+                : mediaPack.available
+                  ? '资源包已就绪'
+                  : '轻量模式'
+            }}
           </span>
         </div>
         <div class="theme-seg-3" role="group" aria-label="选择主题">
@@ -353,7 +359,7 @@ const TRACKER_META = [
       </section>
 
       <!-- Offline Media Pack Card -->
-      <section v-if="mediaPack.native || !mediaPack.available" class="m-card">
+      <section v-if="mediaPack.canManage" class="m-card">
         <div class="card-head-row">
           <h4 style="margin: 0">离线资源包（卡图 / PDF）</h4>
           <span class="pack-badge" :class="{ ok: mediaPack.available }">

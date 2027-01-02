@@ -2,8 +2,8 @@ mod media_pack;
 
 use media_pack::{
     import_from_directory, import_from_zip_reader, inspect_installed_pack, read_pack_asset_slice,
-    remove_installed_pack, resolve_installed_asset_path, spool_stream_to_temp_file,
-    ImportProgress, MediaPackStatus, PdfOpenResult, TEMP_ZIP_NAME,
+    read_pack_image_data_url, remove_installed_pack, resolve_installed_asset_path,
+    spool_stream_to_temp_file, ImportProgress, MediaPackStatus, PdfOpenResult, TEMP_ZIP_NAME,
 };
 use std::fs;
 use std::io::{BufReader, Seek, SeekFrom};
@@ -120,6 +120,17 @@ async fn remove_media_pack<R: Runtime>(app: AppHandle<R>) -> Result<MediaPackSta
 }
 
 #[tauri::command]
+async fn read_media_pack_asset_data_url<R: Runtime>(
+    app: AppHandle<R>,
+    rel_path: String,
+) -> Result<String, String> {
+    let base = app_pack_base_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || read_pack_image_data_url(&base, &rel_path))
+        .await
+        .map_err(|e| format!("读取本地卡图任务异常中断: {}", e))?
+}
+
+#[tauri::command]
 fn open_media_pack_pdf<R: Runtime>(
     app: AppHandle<R>,
     rel_path: String,
@@ -200,6 +211,7 @@ fn build_error_response(status: u16, msg: &str) -> Response<Vec<u8>> {
         .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header("Cross-Origin-Resource-Policy", "cross-origin")
         .body(msg.as_bytes().to_vec())
         .unwrap()
 }
@@ -231,6 +243,7 @@ pub fn run() {
                             .header(header::CONTENT_LENGTH, slice.body.len())
                             .header(header::ACCEPT_RANGES, "bytes")
                             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                            .header("Cross-Origin-Resource-Policy", "cross-origin")
                             .header(header::CACHE_CONTROL, "public, max-age=86400");
                         if let Some(cr) = slice.content_range {
                             builder = builder.header(header::CONTENT_RANGE, cr);
@@ -254,6 +267,7 @@ pub fn run() {
             import_media_pack_zip,
             import_media_pack_dir,
             remove_media_pack,
+            read_media_pack_asset_data_url,
             open_media_pack_pdf,
         ])
         .run(tauri::generate_context!())

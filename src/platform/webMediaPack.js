@@ -17,6 +17,7 @@ const MANIFEST_KEY = 'manifest';
 
 const blobUrlCache = new Map();
 const pendingLoads = new Map();
+const missingBlobKeys = new Set();
 
 function hasIndexedDb() {
   return typeof indexedDB !== 'undefined' && indexedDB !== null;
@@ -97,6 +98,7 @@ export function clearWebBlobUrlCache() {
   }
   blobUrlCache.clear();
   pendingLoads.clear();
+  missingBlobKeys.clear();
 }
 
 function buildStatusFromManifest(manifest) {
@@ -409,10 +411,14 @@ export function resolveWebMediaBlobUrl(relPath, onLoaded = null) {
   if (blobUrlCache.has(norm)) {
     return blobUrlCache.get(norm);
   }
+  if (missingBlobKeys.has(norm)) {
+    return '';
+  }
   if (!pendingLoads.has(norm) && hasIndexedDb()) {
     const p = getWebMediaBlobUrlAsync(norm)
       .then((url) => {
-        if (url && typeof onLoaded === 'function') onLoaded(url);
+        if (!url) missingBlobKeys.add(norm);
+        if (typeof onLoaded === 'function') onLoaded(url || '');
         return url;
       })
       .finally(() => {
@@ -421,6 +427,12 @@ export function resolveWebMediaBlobUrl(relPath, onLoaded = null) {
     pendingLoads.set(norm, p);
   }
   return '';
+}
+
+export function isWebMediaPending(relPath) {
+  const norm = normalizeMediaRelPath(relPath);
+  if (!norm) return false;
+  return pendingLoads.has(norm);
 }
 
 export async function getWebMediaBlobUrlAsync(relPath) {

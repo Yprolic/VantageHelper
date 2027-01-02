@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ref, nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import {
   MEDIA_PACK_ID,
@@ -24,6 +25,8 @@ import {
 } from '../scripts/pack-assets.mjs';
 import { useGameStore } from '../src/stores/game.js';
 import { useMediaPackStore } from '../src/stores/mediaPack.js';
+import { useCardImage } from '../src/composables/useCardImage.js';
+import { assetUrl, clearTauriMediaDataUrlCache, tauriConvertFileSrc } from '../src/platform/index.js';
 import { MemoryStorage } from '../src/core/sessionStore.js';
 
 const rawAppData = JSON.parse(fs.readFileSync(new URL('../public/data/app-data.json', import.meta.url), 'utf8'));
@@ -43,10 +46,10 @@ test('normalizeMediaRelPath cleans valid pack paths and rejects traversal or dis
 });
 
 test('resolveMediaAssetUrl & isMediaAvailable handle Web, Tauri external pack, Tauri bundled, and lightweight missing states', () => {
-  // Web mode always resolves to /tts_pack/...
+  // Web mode resolves to subpath-safe ./tts_pack/... (works on both root / and /VantageHelper/)
   assert.equal(
     resolveMediaAssetUrl('cards/0008.jpg', { isTauri: false }),
-    '/tts_pack/cards/0008.jpg',
+    './tts_pack/cards/0008.jpg',
   );
   assert.equal(isMediaAvailable({ isTauri: false }), true);
 
@@ -308,5 +311,223 @@ test('Web mode allows normal play without gate when server hosts /tts_pack/', as
   assert.equal(mediaPack.available, true);
   assert.equal(mediaPack.requiresPack, false);
   assert.equal(mediaPack.modalVisible, false);
-  assert.equal(mediaPack.resolveAsset('cards/0008.jpg'), '/tts_pack/cards/0008.jpg');
+  assert.equal(mediaPack.resolveAsset('cards/0008.jpg'), './tts_pack/cards/0008.jpg');
+  assert.equal(assetUrl('cards/0008.jpg'), './tts_pack/cards/0008.jpg');
+});
+
+test('Android Tauri convertFileSrc uses http://vantage-pack.localhost/ both with and without __TAURI_INTERNALS__.convertFileSrc', (t) => {
+  const origWin = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => {
+    if (origWin) Object.defineProperty(globalThis, 'window', origWin);
+    else delete globalThis.window;
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+    else delete globalThis.navigator;
+  });
+
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36' },
+    configurable: true,
+  });
+
+  // 1. Standard Android Tauri v2 convertFileSrc bridge
+  Object.defineProperty(globalThis, 'window', {
+    value: {
+      location: { protocol: 'http:', search: '' },
+      __TAURI_INTERNALS__: {
+        convertFileSrc: (rel, proto) => `http://${proto}.localhost/${encodeURIComponent(rel)}`,
+      },
+    },
+    configurable: true,
+  });
+  assert.equal(
+    tauriConvertFileSrc('cards/0364.jpg'),
+    'http://vantage-pack.localhost/cards%2F0364.jpg',
+  );
+
+  // 2. Fallback when __TAURI_INTERNALS__.convertFileSrc is unavailable on Android
+  Object.defineProperty(globalThis, 'window', {
+    value: {
+      location: { protocol: 'http:', search: '' },
+      __TAURI_INTERNALS__: {},
+    },
+    configurable: true,
+  });
+  assert.equal(
+    tauriConvertFileSrc('cards/0364.jpg'),
+    'http://vantage-pack.localhost/cards%2F0364.jpg',
+  );
+});
+
+test('useCardImage handles Android Tauri async readiness, protocol error IPC recovery, and card<->thumb fallback', async (t) => {
+  clearTauriMediaDataUrlCache();
+  let resolveStatusPromise;
+  const statusPromise = new Promise((resolve) => {
+    resolveStatusPromise = resolve;
+  });
+  const ipcCalls = [];
+
+  const mocks = {
+    localStorage: new MemoryStorage(),
+    sessionStorage: new MemoryStorage(),
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36' },
+    document: { documentElement: { dataset: {} } },
+    window: {
+      location: { protocol: 'http:', search: '' },
+      confirm: () => true,
+      open: () => {},
+      __TAURI_INTERNALS__: {
+        convertFileSrc: (rel, proto) => `http://${proto}.localhost/${encodeURIComponent(rel)}`,
+        invoke: async (cmd, args) => {
+          ipcCalls.push({ cmd, args });
+          if (cmd === 'media_pack_status') return statusPromise;
+          if (cmd === 'read_media_pack_asset_data_url') {
+            if (args?.relPath === 'cards/0364.jpg') return 'data:image/jpeg;base64,Q0FSRDM2NA==';
+            if (args?.relPath === 'thumbs/0364.jpg') return 'data:image/jpeg;base64,VEhVTUIzNjQ=';
+            if (args?.relPath === 'cards/0999.jpg') throw new Error('missing card');
+            if (args?.relPath === 'thumbs/0999.jpg') return 'data:image/jpeg;base64,VEhVTUI5OTk=';
+          }
+          throw new Error(`unexpected invoke: ${cmd}`);
+        },
+      },
+    },
+  };
+  for (const [key, value] of Object.entries(mocks)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      clearTauriMediaDataUrlCache();
+      if (original) Object.defineProperty(globalThis, key, original);
+      else delete globalThis[key];
+    });
+  }
+
+  setActivePinia(createPinia());
+  const mediaPack = useMediaPackStore();
+  const loc = ref({ id: 364, image: 'cards/0364.jpg', thumb: 'thumbs/0364.jpg' });
+
+  // Mount card viewer BEFORE mediaPack.refresh() settles (checking state)
+  const card = useCardImage(loc, { preferThumb: false, mediaPack });
+  const drawer = useCardImage(loc, { preferThumb: true, mediaPack });
+
+  assert.equal(mediaPack.isChecking, true);
+  assert.equal(card.imgLoading.value, true);
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.missingPack.value, false);
+  assert.equal(drawer.imgLoading.value, true);
+  assert.equal(drawer.imgError.value, false);
+
+  // Even if onImgError fires during checking, it must NOT lock imgError = true
+  await card.onImgError();
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.imgLoading.value, true);
+
+  // Now kick off refresh and resolve native pack status -> ready
+  const refreshTask = mediaPack.refresh();
+  resolveStatusPromise({
+    ready: true,
+    state: 'ready',
+    packVersion: '1',
+    schemaVersion: 1,
+    cards: 785,
+    thumbs: 785,
+    pdfs: 9,
+    totalFiles: 1579,
+    totalBytes: 416 * 1024 * 1024,
+    installDir: '/data/user/0/com.vantage.helper/files/media-pack',
+    platform: 'android',
+    error: null,
+  });
+  await refreshTask;
+  await nextTick();
+
+  assert.equal(mediaPack.available, true);
+  assert.equal(card.imgLoading.value, false);
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.imgSrc.value, 'http://vantage-pack.localhost/cards%2F0364.jpg');
+  assert.equal(drawer.imgSrc.value, 'http://vantage-pack.localhost/thumbs%2F0364.jpg');
+
+  // Simulate Android WebView failing http://vantage-pack.localhost/cards%2F0364.jpg ->
+  // must recover FULL-RES card via Tauri IPC data URL without falling into "原图暂不可用"
+  await card.onImgError();
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.stage.value, 'primary-ipc');
+  assert.equal(card.imgSrc.value, 'data:image/jpeg;base64,Q0FSRDM2NA==');
+
+  // Simulate drawer thumbnail protocol failure -> recovers thumb via Tauri IPC data URL
+  await drawer.onImgError();
+  assert.equal(drawer.imgError.value, false);
+  assert.equal(drawer.stage.value, 'primary-ipc');
+  assert.equal(drawer.imgSrc.value, 'data:image/jpeg;base64,VEhVTUIzNjQ=');
+
+  // Switch to location #999 where primary card fails in both protocol AND IPC ->
+  // must gracefully fall back to secondary thumb (protocol, then IPC)
+  loc.value = { id: 999, image: 'cards/0999.jpg', thumb: 'thumbs/0999.jpg' };
+  await nextTick();
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.imgSrc.value, 'http://vantage-pack.localhost/cards%2F0999.jpg');
+
+  await card.onImgError(); // primary IPC fails -> switches to secondary thumb protocol URL
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.stage.value, 'secondary');
+  assert.equal(card.imgSrc.value, 'http://vantage-pack.localhost/thumbs%2F0999.jpg');
+
+  await card.onImgError(); // secondary thumb protocol fails -> recovers via thumb IPC data URL
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.stage.value, 'secondary-ipc');
+  assert.equal(card.imgSrc.value, 'data:image/jpeg;base64,VEhVTUI5OTk=');
+
+  // Verify MobilePlayBook, MobileBrowseMap, LocationCardViewer all use unified useCardImage,
+  // and Rust backend exposes read_media_pack_asset_data_url + Cross-Origin-Resource-Policy
+  for (const rel of [
+    '../src/components/mobile/MobilePlayBook.vue',
+    '../src/components/mobile/MobileBrowseMap.vue',
+    '../src/components/LocationCardViewer.vue',
+  ]) {
+    const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.match(src, /useCardImage/, `${rel} must use unified useCardImage composable`);
+  }
+  const libRs = fs.readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.match(libRs, /read_media_pack_asset_data_url/);
+  assert.match(libRs, /Cross-Origin-Resource-Policy/);
+});
+
+test('useCardImage does not lock imgError while web-idb blob URL is loading asynchronously', async () => {
+  const versionTick = ref(0);
+  let loaded = false;
+  const fakeMediaPack = {
+    native: false,
+    available: true,
+    requiresPack: false,
+    isChecking: false,
+    status: { ready: true, state: 'ready', source: 'web-idb' },
+    get versionTick() {
+      return versionTick.value;
+    },
+    resolveAsset(rel) {
+      void versionTick.value;
+      if (loaded && rel === 'cards/0364.jpg') return 'blob:https://example.test/card-364';
+      return '';
+    },
+    isAssetPending(rel) {
+      void versionTick.value;
+      return !loaded && rel === 'cards/0364.jpg';
+    },
+  };
+
+  const loc = ref({ id: 364, image: 'cards/0364.jpg', thumb: 'thumbs/0364.jpg' });
+  const card = useCardImage(loc, { preferThumb: false, mediaPack: fakeMediaPack });
+
+  assert.equal(card.imgSrc.value, '');
+  assert.equal(card.imgLoading.value, true);
+  assert.equal(card.imgError.value, false);
+
+  // IndexedDB finishes loading and bumps versionTick
+  loaded = true;
+  versionTick.value++;
+  await nextTick();
+
+  assert.equal(card.imgLoading.value, false);
+  assert.equal(card.imgError.value, false);
+  assert.equal(card.imgSrc.value, 'blob:https://example.test/card-364');
 });

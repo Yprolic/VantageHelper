@@ -168,7 +168,7 @@ export function resolveMediaAssetUrl(relPath, env = {}) {
     if (packStatus && !packStatus.ready && !packStatus.bundledAvailable) {
       return '';
     }
-    return `/tts_pack/${norm}`;
+    return `./tts_pack/${norm}`;
   }
 
   // In Tauri runtime:

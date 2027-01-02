@@ -1,7 +1,8 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
+import { useCardImage } from '@/composables/useCardImage.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import StampPicker from './StampPicker.vue';
 
@@ -11,28 +12,17 @@ const props = defineProps({
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
-const imgError = ref(false);
 
 const loc = computed(() => store.activeCardLocation);
 const mode = computed(() => store.cardMode);
-const imgSrc = ref('');
-const missingPack = computed(() => mediaPack.native && !mediaPack.available);
-
-watch(
-  () => [loc.value?.id, mediaPack.available, mediaPack.versionTick],
-  () => {
-    const card = loc.value;
-    imgSrc.value = mediaPack.resolveAsset(card?.image || card?.thumb);
-    imgError.value = !imgSrc.value;
-  },
-  { immediate: true },
-);
-
-function onImageError() {
-  const thumb = mediaPack.resolveAsset(loc.value?.thumb);
-  if (thumb && imgSrc.value !== thumb) imgSrc.value = thumb;
-  else imgError.value = true;
-}
+const {
+  imgSrc,
+  imgError,
+  imgLoading,
+  missingPack,
+  onImgError: onImageError,
+  retry: retryImage,
+} = useCardImage(loc, { preferThumb: false, mediaPack });
 
 function closeLarge() {
   store.cardExpandedId = null;
@@ -61,13 +51,14 @@ function toggleCompact() {
   >
     <div v-if="mode !== 'compact'" class="card-art-wrap" @click="mode === 'small' && expandCurrent()">
       <img
-        v-if="!imgError"
+        v-if="imgSrc && !imgError"
         :key="imgSrc" :src="imgSrc"
         :alt="`地点 ${formatLocNumber(loc.id)} 原图`"
         class="vantage-card-img"
         :class="{ calibrated: store.cardFilterEnabled }"
         @error="onImageError"
       />
+      <div v-else-if="imgLoading" class="art-fallback">正在加载地点原图…</div>
       <div v-else-if="missingPack" class="art-fallback pack-missing-guide">
         <div class="pack-missing-title">尚未导入离线卡图资源包</div>
         <p class="pack-missing-sub">故事书与地图均正常可用；导入一次资源包即可查看全部高清地点牌与原书 PDF。</p>
@@ -75,7 +66,10 @@ function toggleCompact() {
           导入离线资源包 →
         </button>
       </div>
-      <div v-else class="art-fallback">原图暂不可用，请检查本地资源包</div>
+      <div v-else class="art-fallback">
+        <div>原图暂不可用，请检查本地资源包</div>
+        <button type="button" class="primary pack-import-cta" @click.stop="retryImage()">重试加载</button>
+      </div>
     </div>
 
     <div class="card-tools">

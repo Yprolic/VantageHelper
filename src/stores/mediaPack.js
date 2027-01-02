@@ -2,11 +2,14 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { isMediaAvailable, resolveMediaAssetUrl } from '../core/mediaAssets.js';
 import {
+  clearTauriMediaDataUrlCache,
   getMediaPackStatus,
   isAndroidRuntime,
   isTauri,
+  isWebMediaPending,
   pickAndImportMediaPackDir,
   pickAndImportMediaPackZip,
+  readTauriMediaAssetDataUrl,
   removeInstalledMediaPack,
   resolveWebMediaBlobUrl,
   tauriConvertFileSrc,
@@ -54,6 +57,10 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
   const modalOpen = ref(false);
   const versionTick = ref(0);
 
+  const isChecking = computed(
+    () => !simulatedMissing.value && status.value.state === 'checking',
+  );
+
   const available = computed(() => {
     if (simulatedMissing.value) return false;
     return isMediaAvailable({
@@ -87,6 +94,21 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     });
   }
 
+  function isAssetPending(relPath) {
+    void versionTick.value;
+    if (simulatedMissing.value) return false;
+    if (isChecking.value) return true;
+    if (!isTauri() && status.value.source === 'web-idb' && status.value.ready) {
+      return isWebMediaPending(relPath);
+    }
+    return false;
+  }
+
+  async function readNativeAssetFallback(relPath) {
+    if (simulatedMissing.value || !isTauri() || !status.value?.ready) return '';
+    return readTauriMediaAssetDataUrl(relPath);
+  }
+
   async function refresh() {
     if (simulatedMissing.value) {
       status.value = {
@@ -114,6 +136,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
         bundledAvailable: false,
         error: lastError.value,
       };
+      versionTick.value++;
       return status.value;
     }
   }
@@ -140,6 +163,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
         return { cancelled: true };
       }
       if (res?.status) {
+        clearTauriMediaDataUrlCache();
         simulatedMissing.value = false;
         status.value = res.status;
         versionTick.value++;
@@ -180,6 +204,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
         return { cancelled: true };
       }
       if (res?.status) {
+        clearTauriMediaDataUrlCache();
         simulatedMissing.value = false;
         status.value = res.status;
         versionTick.value++;
@@ -205,6 +230,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     lastError.value = '';
     try {
       const next = await verifyInstalledMediaPack();
+      clearTauriMediaDataUrlCache();
       status.value = next;
       if (!next.ready && next.error) lastError.value = next.error;
       versionTick.value++;
@@ -225,6 +251,7 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     lastError.value = '';
     progress.value = null;
     try {
+      clearTauriMediaDataUrlCache();
       const next = await removeInstalledMediaPack();
       status.value = next;
       versionTick.value++;
@@ -262,8 +289,11 @@ export const useMediaPackStore = defineStore('mediaPack', () => {
     requiresPack,
     modalVisible,
     versionTick,
+    isChecking,
     available,
     resolveAsset,
+    isAssetPending,
+    readNativeAssetFallback,
     refresh,
     importZip,
     importDirectory,

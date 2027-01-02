@@ -13,11 +13,21 @@ import {
   getWebMediaBlobUrlAsync,
   getWebMediaPackStatus,
   importWebMediaPackZipFile,
+  isWebMediaPending,
   removeWebMediaPack,
   resolveWebMediaBlobUrl,
 } from './webMediaPack.js';
 
-export { resolveWebMediaBlobUrl };
+export { isWebMediaPending, resolveWebMediaBlobUrl };
+
+const TAURI_DATA_URL_CACHE_LIMIT = 48;
+const tauriDataUrlCache = new Map();
+const tauriDataUrlPending = new Map();
+
+export function clearTauriMediaDataUrlCache() {
+  tauriDataUrlCache.clear();
+  tauriDataUrlPending.clear();
+}
 
 export function isTauri() {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
@@ -28,20 +38,66 @@ export function isAndroidRuntime() {
   return /android/i.test(navigator.userAgent || '');
 }
 
+export function isWindowsRuntime() {
+  if (typeof navigator === 'undefined') return false;
+  return /windows/i.test(navigator.userAgent || '');
+}
+
 export function tauriConvertFileSrc(relPath, protocol = MEDIA_PACK_PROTOCOL) {
   const fn = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__?.convertFileSrc : null;
   if (typeof fn === 'function') {
     return fn(relPath, protocol);
   }
-  return `${protocol}://localhost/${encodeURIComponent(relPath)}`;
+  const encoded = encodeURIComponent(relPath);
+  if (isAndroidRuntime() || isWindowsRuntime()) {
+    const scheme =
+      typeof window !== 'undefined' && window.location?.protocol === 'https:' ? 'https' : 'http';
+    return `${scheme}://${protocol}.localhost/${encoded}`;
+  }
+  return `${protocol}://localhost/${encoded}`;
+}
+
+export async function readTauriMediaAssetDataUrl(relPath) {
+  if (!isTauri()) return '';
+  const norm = normalizeMediaRelPath(relPath);
+  if (!norm || (!norm.startsWith('cards/') && !norm.startsWith('thumbs/'))) return '';
+  if (tauriDataUrlCache.has(norm)) {
+    const cached = tauriDataUrlCache.get(norm);
+    // Refresh LRU order
+    tauriDataUrlCache.delete(norm);
+    tauriDataUrlCache.set(norm, cached);
+    return cached;
+  }
+  if (tauriDataUrlPending.has(norm)) {
+    return tauriDataUrlPending.get(norm);
+  }
+  const p = import('@tauri-apps/api/core')
+    .then(({ invoke }) => invoke('read_media_pack_asset_data_url', { relPath: norm }))
+    .then((dataUrlStr) => {
+      if (typeof dataUrlStr === 'string' && dataUrlStr.startsWith('data:image/')) {
+        if (tauriDataUrlCache.size >= TAURI_DATA_URL_CACHE_LIMIT) {
+          const oldestKey = tauriDataUrlCache.keys().next().value;
+          if (oldestKey !== undefined) tauriDataUrlCache.delete(oldestKey);
+        }
+        tauriDataUrlCache.set(norm, dataUrlStr);
+        return dataUrlStr;
+      }
+      return '';
+    })
+    .catch(() => '')
+    .finally(() => {
+      tauriDataUrlPending.delete(norm);
+    });
+  tauriDataUrlPending.set(norm, p);
+  return p;
 }
 
 export function assetUrl(relPath, packStatus = null) {
   if (!relPath) return '';
   if (!isTauri()) {
     const clean = String(relPath).replace(/^\/+/, '');
-    if (clean.startsWith('tts_pack/')) return `/${clean}`;
-    return `/tts_pack/${clean}`;
+    if (clean.startsWith('tts_pack/')) return `./${clean}`;
+    return `./tts_pack/${clean}`;
   }
   return resolveMediaAssetUrl(relPath, {
     isTauri: true,

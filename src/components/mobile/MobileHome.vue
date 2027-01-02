@@ -44,7 +44,7 @@ const activeCharacterName = computed(() => {
 });
 
 const archivedSessions = computed(() => store.sessions.filter((s) => s.status !== 'active' || s.ending));
-const showPackControls = computed(() => mediaPack.native || !mediaPack.available);
+const showPackControls = computed(() => mediaPack.canManage);
 
 function pickSessionFromHistory(sessionId) {
   store.switchSession(sessionId);
@@ -81,7 +81,15 @@ function pickSessionFromHistory(sessionId) {
           @click="mediaPack.openModal()"
         >
           <span class="pack-dot" />
-          <span>{{ mediaPack.available ? '资源包已就绪' : '未导入资源包' }}</span>
+          <span>
+            {{
+              mediaPack.isChecking
+                ? '检测资源包…'
+                : mediaPack.available
+                  ? '资源包已就绪'
+                  : '未导入资源包'
+            }}
+          </span>
         </button>
         <span v-else class="home-top-spacer" />
 

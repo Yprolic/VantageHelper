@@ -1,8 +1,9 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { useMobileShell } from '@/composables/useMobileShell.js';
+import { useCardImage } from '@/composables/useCardImage.js';
 import { explored } from '@/core/atlasGraph.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { LOCATION_STAMPS, getStampDef, stampColor } from '@/core/locationStamps.js';
@@ -16,8 +17,6 @@ const mobile = useMobileShell(store, mediaPack);
 const atlasRef = ref(null);
 const searchQuery = ref('');
 const searchOpen = ref(false);
-const thumbError = ref(false);
-const thumbSrc = ref('');
 
 const searchResults = computed(() => {
   if (!searchQuery.value.trim()) return [];
@@ -34,18 +33,15 @@ const sheetStampId = computed(() =>
   sheetLoc.value ? store.getLocationStamp(sheetLoc.value.id) : null,
 );
 
-const missingPack = computed(() => mediaPack.native && !mediaPack.available);
-const zoomPercent = computed(() => Math.round((atlasRef.value?.zoom ?? 1) * 100));
+const {
+  imgSrc: thumbSrc,
+  imgError: thumbError,
+  imgLoading: thumbLoading,
+  missingPack,
+  onImgError: onThumbImgError,
+} = useCardImage(sheetLoc, { preferThumb: true, mediaPack });
 
-watch(
-  () => [sheetLoc.value?.id, mediaPack.available, mediaPack.versionTick],
-  () => {
-    const loc = sheetLoc.value;
-    thumbSrc.value = loc ? mediaPack.resolveAsset(loc.thumb || loc.image) : '';
-    thumbError.value = !thumbSrc.value;
-  },
-  { immediate: true },
-);
+const zoomPercent = computed(() => Math.round((atlasRef.value?.zoom ?? 1) * 100));
 
 function handleBrowsePick(node) {
   if (!node) {
@@ -167,13 +163,15 @@ function openFullscreenCard() {
           @click="openFullscreenCard"
         >
           <img
-            v-if="!thumbError"
+            v-if="thumbSrc && !thumbError"
+            :key="thumbSrc"
             :src="thumbSrc"
             :alt="`地点 ${formatLocNumber(sheetLoc.id)}`"
             class="vantage-card-img"
             :class="{ calibrated: store.cardFilterEnabled }"
-            @error="thumbError = true"
+            @error="onThumbImgError"
           />
+          <span v-else-if="thumbLoading" class="thumb-fallback">加载中</span>
           <span v-else class="thumb-fallback">{{ missingPack ? '缺包' : '无图' }}</span>
         </button>
 
