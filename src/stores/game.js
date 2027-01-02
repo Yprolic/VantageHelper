@@ -11,6 +11,19 @@ import { getStampDef } from '../core/locationStamps.js';
 import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '../platform/index.js';
 import { useMediaPackStore } from './mediaPack.js';
 
+export const THEME_COLORS = {
+  warm: '#f3edde',
+  light: '#f8fbff',
+  dark: '#111b33',
+};
+
+export function syncThemeColorMeta(themeName) {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+  const color = THEME_COLORS[themeName] || THEME_COLORS.warm;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', color);
+}
+
 export const useGameStore = defineStore('game', () => {
   const ready = ref(false);
   const loadError = ref('');
@@ -87,6 +100,7 @@ export const useGameStore = defineStore('game', () => {
         sessionStore.createSession({ name: 'Solo 探索', players: [{ name: 'Solo 玩家', characterId: 1435 }] });
       }
       document.documentElement.dataset.theme = theme.value;
+      syncThemeColorMeta(theme.value);
       ready.value = true;
       bump();
       await useMediaPackStore().refresh();
@@ -290,6 +304,7 @@ export const useGameStore = defineStore('game', () => {
     theme.value = next;
     localStorage.setItem('atlas-theme', next);
     document.documentElement.dataset.theme = next;
+    syncThemeColorMeta(next);
   }
 
   function setMode(next) {

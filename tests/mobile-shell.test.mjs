@@ -1,0 +1,274 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync, readdirSync } from 'node:fs';
+import { createPinia, setActivePinia } from 'pinia';
+import { useGameStore, THEME_COLORS } from '../src/stores/game.js';
+import { useMediaPackStore } from '../src/stores/mediaPack.js';
+import { MemoryStorage } from '../src/core/sessionStore.js';
+import {
+  resolveMobileLayout,
+  isReusableBlankSession,
+  createMobileShellController,
+} from '../src/composables/useMobileShell.js';
+
+const raw = JSON.parse(readFileSync(new URL('../public/data/app-data.json', import.meta.url)));
+
+class MapStorage extends MemoryStorage {
+  removeItem(key) {
+    this._map.delete(key);
+  }
+}
+
+async function setup(t) {
+  let themeColorContent = '#F3EDDE';
+  const themeMeta = {
+    getAttribute: (name) => (name === 'content' ? themeColorContent : null),
+    setAttribute: (name, val) => {
+      if (name === 'content') themeColorContent = val;
+    },
+  };
+  const mocks = {
+    localStorage: new MemoryStorage(),
+    sessionStorage: new MapStorage(),
+    document: {
+      documentElement: { dataset: {} },
+      querySelector: (sel) => (sel === 'meta[name="theme-color"]' ? themeMeta : null),
+    },
+    window: { confirm: () => true, open: () => null },
+    fetch: async () => ({ ok: true, json: async () => raw }),
+  };
+  for (const [key, value] of Object.entries(mocks)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => (original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]));
+  }
+  setActivePinia(createPinia());
+  const game = useGameStore();
+  const mediaPack = useMediaPackStore();
+  await game.init();
+  assert.ok(game.ready);
+  return {
+    game,
+    mediaPack,
+    getThemeColor: () => themeColorContent,
+  };
+}
+
+test('resolveMobileLayout respects URL overrides, Android runtime, and <=768px media query', () => {
+  assert.equal(resolveMobileLayout({ search: '', isAndroid: false, matchesMedia: false }), false);
+  assert.equal(resolveMobileLayout({ search: '', isAndroid: true, matchesMedia: false }), true);
+  assert.equal(resolveMobileLayout({ search: '', isAndroid: false, matchesMedia: true }), true);
+  assert.equal(resolveMobileLayout({ search: '?layout=mobile', isAndroid: false, matchesMedia: false }), true);
+  assert.equal(resolveMobileLayout({ search: '?layout=desktop', isAndroid: true, matchesMedia: true }), false);
+});
+
+test('setTheme updates data-theme and syncs meta[name="theme-color"] for warm/light/dark', async (t) => {
+  const { game, getThemeColor } = await setup(t);
+  assert.equal(getThemeColor(), THEME_COLORS.warm);
+
+  game.setTheme('light');
+  assert.equal(document.documentElement.dataset.theme, 'light');
+  assert.equal(getThemeColor(), '#f8fbff');
+
+  game.setTheme('dark');
+  assert.equal(document.documentElement.dataset.theme, 'dark');
+  assert.equal(getThemeColor(), '#111b33');
+
+  game.setTheme('warm');
+  assert.equal(document.documentElement.dataset.theme, 'warm');
+  assert.equal(getThemeColor(), '#f3edde');
+});
+
+test('mobile shell navigation state machine: home -> onboarding -> play -> browse-map & layered back', async (t) => {
+  const { game, mediaPack } = await setup(t);
+  const historyStack = [{ vantageMobile: true, vantageDepth: 0 }];
+  const listeners = new Map();
+  const mockHistory = {
+    get state() {
+      return historyStack[historyStack.length - 1];
+    },
+    replaceState(st) {
+      historyStack[historyStack.length - 1] = st;
+    },
+    pushState(st) {
+      historyStack.push(st);
+    },
+  };
+  const mockWindow = {
+    addEventListener(type, fn) {
+      listeners.set(type, fn);
+    },
+    removeEventListener(type) {
+      listeners.delete(type);
+    },
+  };
+
+  const mobile = createMobileShellController(game, mediaPack, {
+    getSearch: () => '?layout=mobile',
+    getAndroid: () => false,
+    matchMedia: () => ({ matches: true }),
+    history: mockHistory,
+    window: mockWindow,
+  });
+  mobile.mount();
+  t.after(() => mobile.unmount());
+
+  assert.equal(mobile.isMobile.value, true);
+  assert.equal(mobile.mobileView.value, 'home');
+
+  // Fresh default session is blank & reusable -> startNewAdventure reuses it instead of duplicating
+  assert.equal(isReusableBlankSession(game.activeSession), true);
+  const firstSessionId = game.activeSession.id;
+  mobile.startNewAdventure();
+  assert.equal(mobile.mobileView.value, 'onboarding');
+  assert.equal(mobile.onboardingStep.value, 1);
+  assert.equal(game.sessions.length, 1);
+  assert.equal(game.activeSession.id, firstSessionId);
+
+  // Step 1 -> 2 -> 3 (mission) -> 4 (escape pod landing)
+  mobile.setOnboardingStep(2);
+  game.setDifficulty(5);
+  assert.equal(game.activeSession.difficultyValue, 5);
+
+  mobile.setOnboardingStep(3);
+  game.chooseOpeningDie(0, 0);
+  game.chooseOpeningDie(1, 1);
+  assert.ok(game.openingState.result);
+  game.applyOpeningMission(game.openingState.result);
+  assert.equal(game.activeSession.missionId, String(game.openingState.result));
+
+  mobile.setOnboardingStep(4);
+  mobile.selectOnboardingPod(2);
+  game.chooseOpeningDie(0, 0);
+  game.chooseOpeningDie(1, 1);
+  const landedId = game.openingState.result;
+  assert.ok(landedId >= 8);
+  game.confirmOpeningLanding();
+  game.cardExpandedId = null;
+  mobile.enterPlay({ tab: 'book', subView: 'card' });
+
+  assert.equal(mobile.mobileView.value, 'play');
+  assert.equal(game.activeTab, 'book');
+  assert.equal(game.currentLocId, landedId);
+
+  // Now active session has landed -> startNewAdventure from home creates a NEW session without overwriting
+  mobile.goHome();
+  assert.equal(mobile.mobileView.value, 'home');
+  assert.equal(isReusableBlankSession(game.activeSession), false);
+  mobile.startNewAdventure();
+  assert.equal(game.sessions.length, 2);
+  assert.notEqual(game.activeSession.id, firstSessionId);
+
+  // Switch back to first session and verify layered handleBack() priority
+  game.switchSession(firstSessionId);
+  mobile.enterPlay({ tab: 'book', subView: 'card' });
+
+  // Layer stack: Play -> Log tab -> Lookup sheet -> MediaPack modal -> Fullscreen Card
+  mobile.switchPlayTab('log');
+  assert.equal(game.activeTab, 'log');
+  mobile.switchPlayTab('book');
+  game.manualLookup('look', '148');
+  assert.equal(game.readerState.stage, 'L2_COST');
+  mobile.openLookupSheet();
+  mediaPack.openModal();
+  game.cardExpandedId = landedId;
+
+  // Back 1: closes fullscreen card
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(game.cardExpandedId, null);
+  assert.equal(mediaPack.modalOpen, true);
+
+  // Back 2: closes MediaPackModal
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(mediaPack.modalOpen, false);
+  assert.equal(mobile.lookupSheetOpen.value, true);
+
+  // Back 3: closes Lookup BottomSheet
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(mobile.lookupSheetOpen.value, false);
+  assert.equal(mobile.isReaderActive.value, true);
+
+  // Back 4: exits L2 reader back to location card
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(game.readerState.stage, 'IDLE');
+  assert.equal(mobile.mobileView.value, 'play');
+
+  // Switch to Session tab, then Back 5 -> back to Book tab
+  mobile.switchPlayTab('session');
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(game.activeTab, 'book');
+
+  // Back 6: leaves Play back to Home
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(mobile.mobileView.value, 'home');
+
+  // Back 7 at Home root returns false
+  assert.equal(mobile.handleBack(), false);
+
+  // Browse Map & BottomSheet + Back unwind
+  mobile.openBrowseMap();
+  assert.equal(mobile.mobileView.value, 'browse-map');
+  assert.equal(game.mode, 'browse');
+  mobile.openBrowseSheet(landedId);
+  assert.equal(mobile.browseSheetLocId.value, landedId);
+  game.inspectLocationCard(landedId);
+  assert.equal(game.cardExpandedId, landedId);
+
+  assert.equal(mobile.handleBack(), true); // closes fullscreen card
+  assert.equal(game.cardExpandedId, null);
+  assert.equal(mobile.browseSheetLocId.value, landedId);
+  assert.equal(mobile.handleBack(), true); // closes browse sheet
+  assert.equal(mobile.browseSheetLocId.value, null);
+  assert.equal(mobile.handleBack(), true); // returns to home and exits browse mode
+  assert.equal(mobile.mobileView.value, 'home');
+  assert.equal(game.mode, 'session');
+});
+
+test('archived & cross-session global card inspection permissions stay strict on mobile', async (t) => {
+  const { game, mediaPack } = await setup(t);
+  const mobile = createMobileShellController(game, mediaPack, {
+    getSearch: () => '?layout=mobile',
+    matchMedia: () => ({ matches: true }),
+  });
+
+  // Session 1 visits 392 and archives
+  game.createNewSession({ name: '归档局', players: [{ startLocation: 392 }] });
+  game.finishCurrentSession({ endingType: 'mission_victory' });
+
+  // Session 2 starts at 646
+  game.createNewSession({ name: '当前局', players: [{ startLocation: 646 }] });
+  mobile.enterPlay({ tab: 'book', subView: 'map' });
+
+  // Cross-session global overlay MUST forbid inspecting 392 card
+  game.setMode('global');
+  assert.equal(game.canInspectLocationCard(392), false);
+  game.handleCanvasNodePick(game.nodeById.get(392));
+  assert.equal(game.cardExpandedId, null);
+
+  // Browse map ALLOWS inspecting 392
+  mobile.openBrowseMap();
+  assert.equal(game.canInspectLocationCard(392), true);
+  assert.equal(game.inspectLocationCard(392), true);
+  assert.equal(game.cardExpandedId, 392);
+});
+
+test('5 Nano Banana WebP mobile icons exist, stay lightweight, and mobile sources contain zero 大区 text', () => {
+  const iconFiles = [
+    'tab-book.webp',
+    'tab-log.webp',
+    'tab-session.webp',
+    'home-adventure.webp',
+    'home-atlas.webp',
+  ];
+  for (const file of iconFiles) {
+    const st = statSync(new URL(`../public/icons/mobile/${file}`, import.meta.url));
+    assert.ok(st.size > 500 && st.size < 35 * 1024, `${file} size out of range: ${st.size}`);
+  }
+
+  const mobileDir = new URL('../src/components/mobile/', import.meta.url);
+  for (const name of readdirSync(mobileDir)) {
+    if (!name.endsWith('.vue')) continue;
+    const src = readFileSync(new URL(name, mobileDir), 'utf8');
+    assert.ok(!src.includes('大区'), `unexpected 大区 in mobile/${name}`);
+  }
+});

@@ -6,7 +6,9 @@ import { LOCATION_STAMPS, getStampDef, stampColor } from '@/core/locationStamps.
 const props = defineProps({
   locId: { type: Number, required: true },
   placement: { type: String, default: 'down' }, // 'down' | 'up'
+  align: { type: String, default: 'right' }, // 'right' | 'left'
   compact: { type: Boolean, default: false },
+  iconOnly: { type: Boolean, default: false },
 });
 
 const store = useGameStore();
@@ -47,7 +49,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
     <button
       type="button"
       class="stamp-trigger"
-      :class="{ active: Boolean(activeDef), compact }"
+      :class="{ active: Boolean(activeDef), compact, 'icon-only': iconOnly }"
       :style="activeDef ? { '--st-color': activeColor } : undefined"
       :aria-expanded="open"
       :title="activeDef ? `当前印章：${activeDef.label}（点击切换或取消）` : '为此地点加盖几何印章'"
@@ -73,13 +75,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
           stroke-linejoin="round"
         />
       </svg>
-      <span>{{ activeDef ? activeDef.label : '印章' }}</span>
+      <span v-if="!iconOnly">{{ activeDef ? activeDef.label : '印章' }}</span>
     </button>
 
     <div
       v-if="open"
       class="stamp-bar"
-      :class="'place-' + placement"
+      :class="['place-' + placement, 'align-' + align]"
       role="listbox"
       aria-label="选择地点印章"
     >
@@ -132,6 +134,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 .stamp-trigger.compact {
   padding: 3px 8px;
   border-radius: 7px;
+}
+
+.stamp-trigger.icon-only {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  justify-content: center;
+}
+
+.stamp-bar.align-left {
+  right: auto;
+  left: 0;
 }
 
 .stamp-trigger.active {

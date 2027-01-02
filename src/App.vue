@@ -1,6 +1,8 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useGameStore } from '@/stores/game.js';
+import { useMediaPackStore } from '@/stores/mediaPack.js';
+import { useMobileShell } from '@/composables/useMobileShell.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { getStampDef, stampColor } from '@/core/locationStamps.js';
 import { dataUrl } from '@/platform/index.js';
@@ -11,8 +13,11 @@ import ExploreLog from './components/ExploreLog.vue';
 import SessionPanel from './components/SessionPanel.vue';
 import ActionDock from './components/ActionDock.vue';
 import MediaPackModal from './components/MediaPackModal.vue';
+import MobileShell from './components/mobile/MobileShell.vue';
 
 const store = useGameStore();
+const mediaPack = useMediaPackStore();
+const mobile = useMobileShell(store, mediaPack);
 const brandIconUrl = dataUrl('icons/icon-192.png');
 const searchInput = ref(null);
 const searchQuery = ref('');
@@ -32,20 +37,29 @@ function pickSearchResult(node) {
 
 function handleKey(event) {
   if (event.key === 'Escape') {
+    if (mobile.isMobile.value) {
+      mobile.handleBack();
+      return;
+    }
     store.cardExpandedId = null;
     store.selectedNodeId = null;
     searchInput.value?.blur();
     searchOpen.value = false;
   } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    if (mobile.isMobile.value) return;
     event.preventDefault();
     store.cardExpandedId = null;
     searchInput.value?.focus();
   }
 }
 
-onBeforeUnmount(() => window.removeEventListener('keydown', handleKey));
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKey);
+  mobile.unmount();
+});
 onMounted(() => {
   window.addEventListener('keydown', handleKey);
+  mobile.mount();
   store.init();
 });
 </script>
@@ -72,6 +86,8 @@ onMounted(() => {
   <div v-else-if="!store.ready" class="loading-screen">
     <p>正在加载《万境奇旅》星图与故事书数据…</p>
   </div>
+
+  <MobileShell v-else-if="mobile.isMobile.value" />
 
   <div v-else class="app-shell">
     <!-- Left / Top: Fixed-height Map Pane (#1 zero height jitter) -->
@@ -173,7 +189,7 @@ onMounted(() => {
 
   <MediaPackModal />
 
-  <div v-if="store.toastMessage" class="toast-banner" role="status">
+  <div v-if="store.toastMessage" class="toast-banner" :class="{ 'mobile-toast': mobile.isMobile.value }" role="status">
     {{ store.toastMessage }}
   </div>
 </template>

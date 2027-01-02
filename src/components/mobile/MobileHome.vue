@@ -1,0 +1,666 @@
+<script setup>
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { useGameStore } from '@/stores/game.js';
+import { useMediaPackStore } from '@/stores/mediaPack.js';
+import { useMobileShell } from '@/composables/useMobileShell.js';
+import { formatLocNumber } from '@/core/dataStore.js';
+import { dataUrl } from '@/platform/index.js';
+
+const store = useGameStore();
+const mediaPack = useMediaPackStore();
+const mobile = useMobileShell(store, mediaPack);
+
+const brandIconUrl = dataUrl('icons/icon-192.png');
+const adventureIconUrl = dataUrl('icons/mobile/home-adventure.webp');
+const atlasIconUrl = dataUrl('icons/mobile/home-atlas.webp');
+
+const elapsedText = ref('00:00:00');
+let clockTimer = null;
+
+function updateClock() {
+  const sec = Math.floor(store.sessionStore.getElapsedSec());
+  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  elapsedText.value = `${h}:${m}:${s}`;
+}
+
+onMounted(() => {
+  updateClock();
+  clockTimer = setInterval(updateClock, 1000);
+});
+onBeforeUnmount(() => clearInterval(clockTimer));
+
+const hasActiveSession = computed(() => {
+  const s = store.activeSession;
+  return Boolean(s && s.status === 'active' && !s.ending);
+});
+
+const activeCharacterName = computed(() => {
+  const cid = store.activePlayer?.characterId;
+  if (!cid) return '';
+  return store.characters.find((c) => Number(c.id) === Number(cid))?.name || '';
+});
+
+const archivedSessions = computed(() => store.sessions.filter((s) => s.status !== 'active' || s.ending));
+const showPackControls = computed(() => mediaPack.native || !mediaPack.available);
+
+function pickSessionFromHistory(sessionId) {
+  store.switchSession(sessionId);
+  mobile.closeHistorySheet();
+  mobile.enterPlay({ tab: 'book', subView: 'card' });
+}
+</script>
+
+<template>
+  <div class="mobile-home">
+    <!-- Ambient Contour Hero Background -->
+    <div class="home-hero">
+      <svg class="contour-bg" viewBox="0 0 390 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="1.15">
+          <ellipse cx="195" cy="180" rx="76" ry="52" opacity="0.22" />
+          <ellipse cx="195" cy="180" rx="118" ry="82" opacity="0.18" />
+          <ellipse cx="195" cy="180" rx="164" ry="116" opacity="0.14" />
+          <ellipse cx="195" cy="180" rx="212" ry="152" opacity="0.1" />
+          <path d="M-20 82 Q 95 36, 195 72 T 410 64" opacity="0.18" />
+          <path d="M-20 264 Q 112 298, 210 256 T 410 278" opacity="0.16" />
+          <circle cx="88" cy="108" r="3" fill="currentColor" opacity="0.32" />
+          <circle cx="312" cy="126" r="2.5" fill="currentColor" opacity="0.26" />
+          <circle cx="294" cy="242" r="3" fill="currentColor" opacity="0.22" />
+        </g>
+      </svg>
+
+      <!-- Top Safe-Area Toolbar -->
+      <header class="home-top-tools">
+        <button
+          v-if="showPackControls"
+          type="button"
+          class="pack-pill"
+          :class="{ ready: mediaPack.available }"
+          @click="mediaPack.openModal()"
+        >
+          <span class="pack-dot" />
+          <span>{{ mediaPack.available ? '资源包已就绪' : '未导入资源包' }}</span>
+        </button>
+        <span v-else class="home-top-spacer" />
+
+        <div class="theme-seg" role="group" aria-label="外观主题">
+          <button type="button" :class="{ on: store.theme === 'warm' }" @click="store.setTheme('warm')">暖</button>
+          <button type="button" :class="{ on: store.theme === 'light' }" @click="store.setTheme('light')">亮</button>
+          <button type="button" :class="{ on: store.theme === 'dark' }" @click="store.setTheme('dark')">暗</button>
+        </div>
+      </header>
+
+      <!-- Brand Centerpiece -->
+      <div class="home-brand-wrap">
+        <div class="home-logo">
+          <img :src="brandIconUrl" alt="万境奇旅 Logo" />
+        </div>
+        <h1 class="home-title">万境奇旅</h1>
+        <p class="home-subtitle">VantageHelper · 掌中探险书与星图</p>
+      </div>
+    </div>
+
+    <!-- Lower Thumb Action Zone -->
+    <main class="home-actions">
+      <!-- Lightweight Continue Card (Active Session) -->
+      <button
+        v-if="hasActiveSession"
+        type="button"
+        class="resume-card"
+        data-testid="mobile-home-continue"
+        @click="mobile.continueAdventure()"
+      >
+        <div class="resume-meta">
+          <span class="resume-k">进行中的冒险</span>
+          <strong class="resume-v">
+            <template v-if="store.currentLocId != null">地点 #{{ formatLocNumber(store.currentLocId) }}</template>
+            <template v-else>待完成开局着陆</template>
+            <template v-if="activeCharacterName"> · {{ activeCharacterName }}</template>
+          </strong>
+          <span class="resume-clock">{{ elapsedText }}</span>
+        </div>
+        <span class="resume-go">继续 →</span>
+      </button>
+
+      <!-- Entry 1: New Adventure -->
+      <button
+        type="button"
+        class="hero-entry primary-entry"
+        data-testid="mobile-home-new-adventure"
+        @click="mobile.startNewAdventure()"
+      >
+        <div class="entry-ico">
+          <img :src="adventureIconUrl" alt="新的冒险" />
+        </div>
+        <div class="entry-txt">
+          <strong>新的冒险</strong>
+          <span>进入竖屏开局指引 · 角色与双骰着陆</span>
+        </div>
+        <span class="entry-arr" aria-hidden="true">→</span>
+      </button>
+
+      <!-- Entry 2: Browse Atlas Map -->
+      <button
+        type="button"
+        class="hero-entry secondary-entry"
+        data-testid="mobile-home-browse-map"
+        @click="mobile.openBrowseMap()"
+      >
+        <div class="entry-ico">
+          <img :src="atlasIconUrl" alt="浏览地图" />
+        </div>
+        <div class="entry-txt">
+          <strong>浏览地图</strong>
+          <span>
+            全图鉴赏 · 已访 {{ store.globalVisitedCount }} 处地点与几何印章
+          </span>
+        </div>
+        <span class="entry-arr" aria-hidden="true">→</span>
+      </button>
+
+      <!-- Bottom Light Footer Links -->
+      <footer class="home-foot">
+        <button
+          type="button"
+          class="foot-link"
+          data-testid="mobile-home-history"
+          @click="mobile.openHistorySheet()"
+        >
+          历史归档对局 ({{ archivedSessions.length }})
+        </button>
+        <button
+          v-if="showPackControls"
+          type="button"
+          class="foot-link"
+          @click="mediaPack.openModal()"
+        >
+          离线资源包管理
+        </button>
+      </footer>
+    </main>
+
+    <!-- Compact History / Session Switcher BottomSheet -->
+    <div
+      v-if="mobile.historySheetOpen.value"
+      class="sheet-backdrop"
+      @click.self="mobile.closeHistorySheet()"
+    >
+      <section class="history-sheet" role="dialog" aria-modal="true" aria-label="对局列表">
+        <div class="sheet-grab" />
+        <div class="sheet-head">
+          <strong>全部对局记录 ({{ store.sessions.length }})</strong>
+          <button type="button" class="sheet-close" aria-label="关闭" @click="mobile.closeHistorySheet()">×</button>
+        </div>
+
+        <div v-if="store.sessions.length === 0" class="sheet-empty">暂无对局记录</div>
+        <div v-else class="session-list">
+          <button
+            v-for="s in store.sessions"
+            :key="s.id"
+            type="button"
+            class="session-row"
+            :class="{ current: s.id === store.activeSession?.id }"
+            @click="pickSessionFromHistory(s.id)"
+          >
+            <div class="session-row-main">
+              <div class="session-row-title">
+                <strong>{{ s.name }}</strong>
+                <span v-if="s.ending || s.status !== 'active'" class="badge-archived">已归档</span>
+                <span v-else-if="s.id === store.activeSession?.id" class="badge-active">当前</span>
+              </div>
+              <span class="session-row-sub">
+                已访 {{ s.visitedLocations?.length || 0 }} 处地点 · {{ s.players?.length || 1 }} 人
+              </span>
+            </div>
+            <span class="session-row-arr">→</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.mobile-home {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.home-hero {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: max(14px, env(safe-area-inset-top)) 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  background:
+    radial-gradient(circle at 22% 24%, color-mix(in srgb, #c59b38 16%, transparent), transparent 56%),
+    radial-gradient(circle at 82% 76%, color-mix(in srgb, var(--ink) 14%, transparent), transparent 54%),
+    linear-gradient(180deg, var(--page) 0%, var(--bg) 100%);
+  overflow: hidden;
+}
+
+.contour-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.home-top-tools {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-top-spacer {
+  flex: 1;
+}
+
+.pack-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(217, 119, 6, 0.14);
+  border: 1px solid rgba(217, 119, 6, 0.34);
+  color: #b45309;
+  min-height: 32px;
+}
+
+.pack-pill.ready {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: rgba(22, 163, 74, 0.3);
+  color: #15803d;
+}
+
+:root[data-theme='dark'] .pack-pill {
+  color: #fbbf24;
+}
+
+:root[data-theme='dark'] .pack-pill.ready {
+  color: #4ade80;
+}
+
+.pack-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.theme-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 9%, var(--card));
+  border: 1px solid var(--border);
+}
+
+.theme-seg button {
+  border: none;
+  background: transparent;
+  padding: 4px 11px;
+  min-height: 28px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.theme-seg button.on {
+  background: var(--ink);
+  color: var(--page);
+}
+
+.home-brand-wrap {
+  position: relative;
+  z-index: 2;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.home-logo {
+  width: 76px;
+  height: 76px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 2px solid color-mix(in srgb, var(--border) 90%, transparent);
+  box-shadow: 0 10px 24px rgba(14, 68, 74, 0.18);
+  background: var(--card);
+}
+
+.home-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.home-title {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.home-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.home-actions {
+  flex: 0 0 auto;
+  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  background: var(--bg);
+}
+
+.resume-card {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(197, 155, 56, 0.55);
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  box-shadow: 0 4px 12px rgba(95, 71, 38, 0.09);
+}
+
+.resume-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.resume-k {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9a6e1c;
+}
+
+:root[data-theme='dark'] .resume-k {
+  color: #fcd34d;
+}
+
+.resume-v {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resume-clock {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.resume-go {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.hero-entry {
+  width: 100%;
+  min-height: 74px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1);
+}
+
+.primary-entry {
+  background: #0e444a;
+  border: 1.5px solid #0e444a;
+  color: #faf6ec;
+}
+
+:root[data-theme='dark'] .primary-entry {
+  background: linear-gradient(135deg, #154e63, #0e384b);
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #f0f9ff;
+}
+
+.secondary-entry {
+  background: var(--card);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 26%, var(--border));
+  color: var(--text);
+}
+
+.entry-ico {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  overflow: hidden;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
+}
+
+.entry-ico img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.entry-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.entry-txt strong {
+  font-size: 16px;
+  font-weight: 850;
+  line-height: 1.25;
+}
+
+.secondary-entry .entry-txt strong {
+  color: var(--ink);
+}
+
+.entry-txt span {
+  font-size: 12px;
+  opacity: 0.84;
+  line-height: 1.35;
+}
+
+.entry-arr {
+  font-size: 18px;
+  font-weight: 800;
+  opacity: 0.72;
+  flex: 0 0 auto;
+}
+
+.home-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.foot-link {
+  border: none;
+  background: transparent;
+  padding: 6px 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.foot-link:hover:not(:disabled) {
+  box-shadow: none;
+  color: var(--ink);
+}
+
+/* History BottomSheet */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-end;
+}
+
+.history-sheet {
+  width: 100%;
+  max-height: 76dvh;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  border-top-left-radius: 22px;
+  border-top-right-radius: 22px;
+  padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.sheet-grab {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  margin: 0 auto;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.sheet-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 18px;
+}
+
+.sheet-empty {
+  text-align: center;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.session-row {
+  width: 100%;
+  padding: 12px 13px;
+  border-radius: 13px;
+  background: var(--page);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  white-space: normal;
+}
+
+.session-row.current {
+  border-color: var(--ink);
+  background: var(--shade);
+}
+
+.session-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.session-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.session-row-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.badge-archived,
+.badge-active {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.badge-archived {
+  background: var(--shade);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.badge-active {
+  background: var(--ink);
+  color: var(--page);
+}
+
+.session-row-arr {
+  font-weight: 800;
+  color: var(--ink);
+}
+</style>

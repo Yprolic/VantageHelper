@@ -5,6 +5,13 @@ import { explored, wrap } from '@/core/atlasGraph.js';
 import { markerBadgeText } from '@/core/quickMarkers.js';
 import { drawStampVector } from '@/core/locationStamps.js';
 
+const props = defineProps({
+  onPickNode: { type: Function, default: null },
+  hideControls: { type: Boolean, default: false },
+  hideBrowsePill: { type: Boolean, default: false },
+  onOpenOnboarding: { type: Function, default: null },
+});
+
 const store = useGameStore();
 
 const wrapEl = ref(null);
@@ -669,6 +676,7 @@ function onPointerMove(e) {
 }
 
 function onPointerUp(e) {
+  if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   lastPinch = 0;
   if (!moved) {
@@ -684,7 +692,11 @@ function onPointerUp(e) {
         break;
       }
     }
-    store.handleCanvasNodePick(hit);
+    if (props.onPickNode) {
+      props.onPickNode(hit);
+    } else {
+      store.handleCanvasNodePick(hit);
+    }
   }
 }
 
@@ -716,6 +728,32 @@ watch(
     if (req) flyToNode(req.locId, req.zoom ?? 1, Boolean(req.instant));
   },
 );
+
+function zoomIn() {
+  setScale(zoom.value * 1.25);
+}
+
+function zoomOut() {
+  setScale(zoom.value / 1.25);
+}
+
+function toggleZoomPreset() {
+  setScale(zoom.value < 0.5 ? 1 : 0.42);
+}
+
+function centerActive() {
+  const target = store.isBrowseMode ? store.graph.nodes.find(explored)?.id : store.currentLocId;
+  flyToNode(target, store.isBrowseMode ? 0.85 : 1, false);
+}
+
+defineExpose({
+  zoom,
+  zoomIn,
+  zoomOut,
+  toggleZoomPreset,
+  centerActive,
+  flyToNode,
+});
 </script>
 
 <template>
@@ -733,7 +771,7 @@ watch(
     />
 
     <!-- Browse Mode Status Badge -->
-    <div v-if="store.isBrowseMode && store.graph.stats.visitedCount > 0" class="browse-pill" role="status">
+    <div v-if="!props.hideBrowsePill && store.isBrowseMode && store.graph.stats.visitedCount > 0" class="browse-pill" role="status">
       <strong>浏览模式</strong>
       <span>已访 {{ store.graph.stats.visitedCount }} 处地点 · 点击任意地点欣赏原图</span>
     </div>
@@ -751,7 +789,13 @@ watch(
         <h2>从这里启程</h2>
         <p>打开开局指引，选择角色、难度、使命与逃生舱，登记你的第一个着陆地点。</p>
         <div class="row" style="justify-content: center">
-          <button type="button" class="primary" @click="store.openOpeningGuide(0)">打开开局指引 →</button>
+          <button
+            type="button"
+            class="primary"
+            @click="props.onOpenOnboarding ? props.onOpenOnboarding() : store.openOpeningGuide(0)"
+          >
+            打开开局指引 →
+          </button>
           <button
             v-if="store.globalVisitedCount > 0"
             type="button"
@@ -765,7 +809,7 @@ watch(
     </div>
 
     <!-- Map Controls -->
-    <div class="map-controls">
+    <div v-if="!props.hideControls" class="map-controls">
       <div class="seg">
         <button type="button" aria-label="缩小" @click="setScale(zoom / 1.25)">−</button>
         <button type="button" @click="setScale(zoom < 0.5 ? 1 : 0.42)">{{ Math.round(zoom * 100) }}%</button>

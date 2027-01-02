@@ -68,6 +68,7 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -299,4 +300,13 @@ button.danger {
   font-weight: 600;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
   pointer-events: none;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}
+
+.toast-banner.mobile-toast {
+  top: calc(max(10px, env(safe-area-inset-top)) + 48px);
+  bottom: auto;
+  font-size: 12.5px;
+  padding: 7px 16px;
 }

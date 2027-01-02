@@ -5,6 +5,10 @@ import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import StampPicker from './StampPicker.vue';
 
+const props = defineProps({
+  fullscreenOnly: { type: Boolean, default: false },
+});
+
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
 const imgError = ref(false);
@@ -46,12 +50,12 @@ function toggleCompact() {
 </script>
 
 <template>
-  <div v-if="mode === 'large'" class="card-shade" @click="closeLarge" />
+  <div v-if="mode === 'large'" class="card-shade" :class="{ 'is-fixed': props.fullscreenOnly }" @click="closeLarge" />
 
   <section
-    v-if="loc && mode !== 'hidden'"
+    v-if="loc && mode !== 'hidden' && (!props.fullscreenOnly || mode === 'large')"
     class="location-card-box"
-    :class="'mode-' + mode"
+    :class="['mode-' + mode, { 'is-mobile-fullscreen': props.fullscreenOnly }]"
     role="region"
     aria-label="地点原图"
   >
@@ -119,6 +123,30 @@ function toggleCompact() {
   background: rgba(15, 23, 42, 0.52);
   backdrop-filter: blur(3px);
   z-index: 35;
+}
+
+.card-shade.is-fixed {
+  position: fixed;
+  z-index: 84;
+  background: rgba(10, 15, 28, 0.72);
+}
+
+.location-card-box.is-mobile-fullscreen.mode-large {
+  position: fixed;
+  z-index: 86;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
+}
+
+.location-card-box.is-mobile-fullscreen .card-tools {
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.location-card-box.is-mobile-fullscreen .mini-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .location-card-box {
