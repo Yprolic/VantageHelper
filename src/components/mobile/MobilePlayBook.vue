@@ -1252,19 +1252,18 @@ const readerHeaderTitle = computed(() => {
 .controller-deck {
   flex: 0 0 auto;
   background: var(--card);
-  border-top: 1px solid rgba(144, 116, 77, 0.14);
+  border-top: none;
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 12px 14px 24px;
   display: flex;
   flex-direction: column;
   gap: 11px;
-  box-shadow: 0 -4px 16px rgba(77, 60, 40, 0.06);
+  box-shadow: 0 -6px 18px rgba(77, 60, 40, 0.06);
 }
 
 :root[data-theme='dark'] .controller-deck {
-  border-top-color: rgba(162, 202, 250, 0.14);
-  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.3);
 }
 
 .handheld-row {
@@ -1592,7 +1591,7 @@ const readerHeaderTitle = computed(() => {
 .lookup-sheet {
   width: 100%;
   background: var(--card);
-  border-top: 1px solid var(--border);
+  border-top: none;
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 10px 16px max(18px, env(safe-area-inset-bottom));
@@ -2083,18 +2082,18 @@ const readerHeaderTitle = computed(() => {
 .reader-thumb-dock {
   flex: 0 0 auto;
   background: var(--card);
-  border-top: 1px solid rgba(144, 116, 77, 0.14);
+  border-top: none;
   border-top-left-radius: 20px;
   border-top-right-radius: 20px;
   padding: 12px 14px 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: 0 -4px 16px rgba(77, 60, 40, 0.06);
+  box-shadow: 0 -6px 18px rgba(77, 60, 40, 0.06);
 }
 
 :root[data-theme='dark'] .reader-thumb-dock {
-  border-top-color: rgba(162, 202, 250, 0.14);
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.32);
 }
 
 .big-cta {

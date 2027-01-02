@@ -7,6 +7,7 @@ import { ENDING_TYPES, DIFFICULTY_PRESETS } from '@/core/sessionStore.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { formatBytes } from '@/core/mediaAssets.js';
 import MobileIcon from './MobileIcon.vue';
+import SaveBackupSection from '../SaveBackupSection.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -358,7 +359,28 @@ const TRACKER_META = [
         </div>
       </section>
 
-      <!-- Offline Media Pack Card -->
+      <!-- End Journey & Archive -->
+      <section class="m-card">
+        <h4>结束本局并归档</h4>
+        <div v-if="session.ending" class="archived-box">
+          <div class="card-head-row">
+            <strong>{{ endingLabel }}</strong>
+            <span v-if="session.ending.endingCode" class="code-tag">结局 {{ session.ending.endingCode }}</span>
+          </div>
+          <p v-if="session.ending.summary" class="summary-text">{{ session.ending.summary }}</p>
+          <small class="muted-note">归档于 {{ new Date(session.ending.finishedAt).toLocaleString() }}</small>
+        </div>
+        <form v-else class="ending-form" @submit.prevent="submitFinishSession">
+          <select v-model="endingType" class="touch-select">
+            <option v-for="t in ENDING_TYPES" :key="t.id" :value="t.id">{{ t.label }}</option>
+          </select>
+          <input v-model="endingCode" class="touch-input" placeholder="结局编号 / 使命或命运号（选填）" />
+          <textarea v-model="endingSummary" class="touch-area" rows="2" placeholder="本局复盘备注或未解线索…" />
+          <button type="submit" class="primary touch-btn full">结束本局并归档</button>
+        </form>
+      </section>
+
+      <!-- Offline Media Pack Card (Deep Entry) -->
       <section v-if="mediaPack.canManage" class="m-card">
         <div class="card-head-row">
           <h4 style="margin: 0">离线资源包（卡图 / PDF）</h4>
@@ -390,32 +412,8 @@ const TRACKER_META = [
         </button>
       </section>
 
-      <!-- End Journey & Archive -->
-      <section class="m-card">
-        <h4>结束本局并归档</h4>
-        <div v-if="session.ending" class="archived-box">
-          <div class="card-head-row">
-            <strong>{{ endingLabel }}</strong>
-            <span v-if="session.ending.endingCode" class="code-tag">结局 {{ session.ending.endingCode }}</span>
-          </div>
-          <p v-if="session.ending.summary" class="summary-text">{{ session.ending.summary }}</p>
-          <small class="muted-note">归档于 {{ new Date(session.ending.finishedAt).toLocaleString() }}</small>
-        </div>
-        <form v-else class="ending-form" @submit.prevent="submitFinishSession">
-          <select v-model="endingType" class="touch-select">
-            <option v-for="t in ENDING_TYPES" :key="t.id" :value="t.id">{{ t.label }}</option>
-          </select>
-          <input v-model="endingCode" class="touch-input" placeholder="结局编号 / 使命或命运号（选填）" />
-          <textarea v-model="endingSummary" class="touch-area" rows="2" placeholder="本局复盘备注或未解线索…" />
-          <button type="submit" class="primary touch-btn full">结束本局并归档</button>
-        </form>
-      </section>
-
-      <!-- Backup & Opening Reference -->
-      <div class="m-row">
-        <button type="button" class="touch-btn" style="flex: 1" @click="store.exportBackup()">导出 JSON 存档</button>
-        <button type="button" class="touch-btn" style="flex: 1" @click="store.importBackup()">导入 JSON 存档</button>
-      </div>
+      <!-- Save Export & Import Card (Deep Entry, sibling to Media Pack) -->
+      <SaveBackupSection mobile />
 
       <button
         v-if="store.currentLocId != null || session.ending"
@@ -843,7 +841,7 @@ const TRACKER_META = [
   max-height: 86dvh;
   overflow-y: auto;
   background: var(--card);
-  border-top: 1px solid var(--border);
+  border-top: none;
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 16px 16px max(18px, env(safe-area-inset-bottom));

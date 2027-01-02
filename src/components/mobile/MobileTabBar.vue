@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { useMobileShell } from '@/composables/useMobileShell.js';
@@ -8,9 +9,14 @@ const store = useGameStore();
 const mediaPack = useMediaPackStore();
 const mobile = useMobileShell(store, mediaPack);
 
-const logIcon = dataUrl('icons/mobile/tab-log.webp');
-const bookIcon = dataUrl('icons/mobile/tab-book.webp');
-const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
+const isDark = computed(() => store.theme === 'dark');
+const logIcon = computed(() => dataUrl(isDark.value ? 'icons/mobile/tab-log-dark.webp' : 'icons/mobile/tab-log.webp'));
+const bookIcon = computed(() =>
+  dataUrl(isDark.value ? 'icons/mobile/tab-book-dark.webp' : 'icons/mobile/tab-book.webp'),
+);
+const sessionIcon = computed(() =>
+  dataUrl(isDark.value ? 'icons/mobile/tab-session-dark.webp' : 'icons/mobile/tab-session.webp'),
+);
 </script>
 
 <template>
@@ -73,22 +79,22 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
   display: grid;
   grid-template-columns: 1fr 1.18fr 1fr;
   align-items: end;
-  background: var(--mobile-bar-bg, #f3edde);
-  border-top: 1px solid rgba(144, 116, 77, 0.12);
-  padding: 5px 10px max(8px, env(safe-area-inset-bottom));
-  box-shadow: 0 -4px 14px rgba(77, 60, 40, 0.05);
+  background: var(--mobile-bar-bg, var(--card));
+  border-top: none;
+  padding: 6px 10px max(8px, env(safe-area-inset-bottom));
+  box-shadow: 0 -10px 24px -8px rgba(77, 60, 40, 0.08);
 }
 
 :root[data-theme='light'] .mobile-tab-bar {
-  --mobile-bar-bg: #f8fbff;
-  border-top-color: rgba(127, 151, 185, 0.14);
-  box-shadow: 0 -4px 14px rgba(20, 53, 97, 0.05);
+  --mobile-bar-bg: var(--card);
+  border-top: none;
+  box-shadow: 0 -10px 24px -8px rgba(20, 53, 97, 0.08);
 }
 
 :root[data-theme='dark'] .mobile-tab-bar {
-  --mobile-bar-bg: #111b33;
-  border-top-color: rgba(162, 202, 250, 0.1);
-  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.36);
+  --mobile-bar-bg: var(--card);
+  border-top: none;
+  box-shadow: 0 -12px 28px -8px rgba(0, 0, 0, 0.42);
 }
 
 .tab-btn {
@@ -118,23 +124,24 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
 .tab-ico {
   width: 28px;
   height: 28px;
-  border-radius: 9px;
-  overflow: hidden;
-  border: 1.5px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: var(--card);
-  transition: transform 0.16s ease, border-color 0.16s ease;
+  border-radius: 0;
+  overflow: visible;
+  border: none;
+  background: transparent;
+  opacity: 0.72;
+  transition: transform 0.16s ease, opacity 0.16s ease, filter 0.16s ease;
 }
 
 .tab-btn.active .tab-ico {
-  border-color: var(--ink);
-  transform: translateY(-1px);
-  box-shadow: 0 3px 8px color-mix(in srgb, var(--ink) 20%, transparent);
+  opacity: 1;
+  transform: translateY(-1px) scale(1.06);
+  filter: drop-shadow(0 3px 6px color-mix(in srgb, var(--ink) 22%, transparent));
 }
 
 .tab-ico img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -149,37 +156,33 @@ const sessionIcon = dataUrl('icons/mobile/tab-session.webp');
   margin-top: -12px;
   border-radius: 999px;
   overflow: hidden;
-  border: 3px solid var(--mobile-bar-bg, #f3edde);
-  background: #0e444a;
-  box-shadow:
-    0 5px 14px rgba(14, 68, 74, 0.28),
-    0 0 0 1.5px rgba(197, 155, 56, 0.55);
+  border: 3px solid var(--mobile-bar-bg, var(--card));
+  background: transparent;
+  box-shadow: 0 5px 14px rgba(14, 68, 74, 0.24);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 :root[data-theme='dark'] .tab-book-fab {
-  box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.5),
-    0 0 0 1.5px rgba(223, 183, 83, 0.58);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
 }
 
 .center-tab.active .tab-book-fab {
-  transform: translateY(-1px) scale(1.02);
+  transform: translateY(-1px) scale(1.03);
   box-shadow:
-    0 6px 16px rgba(14, 68, 74, 0.34),
-    0 0 0 2px #c59b38;
+    0 6px 16px rgba(14, 68, 74, 0.3),
+    0 0 0 1.5px rgba(197, 155, 56, 0.65);
 }
 
 :root[data-theme='dark'] .center-tab.active .tab-book-fab {
   box-shadow:
-    0 7px 20px rgba(56, 189, 248, 0.24),
-    0 0 0 2px #dfb753;
+    0 7px 20px rgba(56, 189, 248, 0.22),
+    0 0 0 1.5px rgba(223, 183, 83, 0.72);
 }
 
 .tab-book-fab img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 

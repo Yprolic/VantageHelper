@@ -308,14 +308,14 @@ function submitMemo() {
 .log-composer {
   flex: 0 0 auto;
   background: var(--card);
-  border-top: 1px solid rgba(144, 116, 77, 0.14);
+  border-top: none;
   border-top-left-radius: 20px;
   border-top-right-radius: 20px;
   padding: 10px 14px 22px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: 0 -4px 14px rgba(77, 60, 40, 0.05);
+  box-shadow: 0 -6px 18px rgba(77, 60, 40, 0.06);
 }
 
 .filter-strip {

@@ -781,14 +781,14 @@ watch(
 .ob-lower {
   flex: 0 0 auto;
   background: var(--card);
-  border-top: 1px solid rgba(144, 116, 77, 0.14);
+  border-top: none;
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 12px 14px max(14px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 -4px 16px rgba(77, 60, 40, 0.06);
+  box-shadow: 0 -6px 18px rgba(77, 60, 40, 0.06);
 }
 
 .deck-caption {

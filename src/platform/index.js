@@ -255,22 +255,93 @@ export async function removeInstalledMediaPack() {
   };
 }
 
-export async function exportJsonFile(jsonText, defaultFilename = 'vantage-backup.json') {
-  if (isTauri()) {
+export async function copyTextToClipboard(text) {
+  const payload = String(text ?? '');
+  if (!payload) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
-      const [{ save }, { writeTextFile }] = await Promise.all([
-        import('@tauri-apps/plugin-dialog'),
-        import('@tauri-apps/plugin-fs'),
-      ]);
-      const filePath = await save({
-        defaultPath: defaultFilename,
-        filters: [{ name: 'JSON 备份', extensions: ['json'] }],
-      });
-      if (!filePath) return { saved: false, cancelled: true };
-      await writeTextFile(filePath, jsonText);
-      return { saved: true, path: filePath };
-    } catch (err) {
-      console.warn('[platform] Tauri save fallback to browser download:', err);
+      await navigator.clipboard.writeText(payload);
+      return true;
+    } catch {
+      // Fall through to legacy textarea copy (Android WebView / HTTP LAN origins)
+    }
+  }
+  if (typeof document !== 'undefined' && document.body) {
+    const ta = document.createElement('textarea');
+    ta.value = payload;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, payload.length);
+    let ok = false;
+    try {
+      ok = Boolean(document.execCommand && document.execCommand('copy'));
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+  return false;
+}
+
+export async function readTextFromClipboard() {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+    try {
+      return await navigator.clipboard.readText();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export async function exportJsonFile(jsonText, defaultFilename = 'vantage-save.json') {
+  if (isTauri()) {
+    if (isAndroidRuntime()) {
+      // Android Tauri: write reliably to app persistent backups directory via Rust IPC;
+      // optionally attempt Web Share sheet if supported by the WebView.
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const savedPath = await invoke('export_save_json_to_app_dir', {
+          filename: defaultFilename,
+          content: jsonText,
+        });
+        return { saved: true, path: savedPath, mode: 'android_app_dir' };
+      } catch (err) {
+        console.warn('[platform] Android Tauri export fallback:', err);
+      }
+    } else {
+      try {
+        const [{ save }, { writeTextFile }] = await Promise.all([
+          import('@tauri-apps/plugin-dialog'),
+          import('@tauri-apps/plugin-fs'),
+        ]);
+        const filePath = await save({
+          defaultPath: defaultFilename,
+          filters: [{ name: 'JSON 存档备份', extensions: ['json'] }],
+        });
+        if (!filePath) return { saved: false, cancelled: true };
+        await writeTextFile(filePath, jsonText);
+        return { saved: true, path: filePath, mode: 'tauri_save' };
+      } catch (err) {
+        console.warn('[platform] Tauri save fallback to app dir:', err);
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          const savedPath = await invoke('export_save_json_to_app_dir', {
+            filename: defaultFilename,
+            content: jsonText,
+          });
+          return { saved: true, path: savedPath, mode: 'tauri_app_dir' };
+        } catch {
+          // Fall through to browser download
+        }
+      }
     }
   }
   const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
@@ -278,9 +349,11 @@ export async function exportJsonFile(jsonText, defaultFilename = 'vantage-backup
   const a = document.createElement('a');
   a.href = url;
   a.download = defaultFilename;
+  document.body.appendChild(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return { saved: true, path: defaultFilename };
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return { saved: true, path: defaultFilename, mode: 'web_download' };
 }
 
 export async function pickJsonFile() {
@@ -290,12 +363,17 @@ export async function pickJsonFile() {
         import('@tauri-apps/plugin-dialog'),
         import('@tauri-apps/plugin-fs'),
       ]);
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'JSON 备份', extensions: ['json'] }],
-      });
+      // On Android SAF, omitting `filters` ensures .json files with generic MIME types are selectable.
+      const openOpts = isAndroidRuntime()
+        ? { multiple: false }
+        : {
+            multiple: false,
+            filters: [{ name: 'JSON 存档备份', extensions: ['json'] }],
+          };
+      const selected = await open(openOpts);
       if (!selected) return null;
       const filePath = Array.isArray(selected) ? selected[0] : selected;
+      if (!filePath) return null;
       return await readTextFile(filePath);
     } catch (err) {
       console.warn('[platform] Tauri open fallback to file input:', err);
@@ -304,11 +382,33 @@ export async function pickJsonFile() {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json,application/json';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      resolve(file ? await file.text() : null);
+    // On Android browsers/WebViews, omitting `accept` avoids greying out .json files in SAF pickers.
+    if (!isAndroidRuntime()) {
+      input.accept = '.json,application/json';
+    }
+    let settled = false;
+    const finish = async (file) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('focus', onFocusBack);
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      try {
+        resolve(await file.text());
+      } catch {
+        resolve(null);
+      }
     };
+    const onFocusBack = () => {
+      setTimeout(() => {
+        if (!settled) void finish(input.files?.[0] || null);
+      }, 300);
+    };
+    input.onchange = () => void finish(input.files?.[0] || null);
+    input.oncancel = () => void finish(null);
+    window.addEventListener('focus', onFocusBack, { once: true });
     input.click();
   });
 }

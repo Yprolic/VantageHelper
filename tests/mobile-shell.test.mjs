@@ -252,18 +252,35 @@ test('archived & cross-session global card inspection permissions stay strict on
   assert.equal(game.cardExpandedId, 392);
 });
 
-test('5 Nano Banana WebP mobile icons exist, stay lightweight, and mobile sources contain zero 大区 text', () => {
+test('12 theme-adaptive WebP mobile icons exist, stay lightweight, tab bar has no border-top line, and mobile sources contain zero 大区 text', () => {
   const iconFiles = [
     'tab-book.webp',
+    'tab-book-dark.webp',
     'tab-log.webp',
+    'tab-log-dark.webp',
     'tab-session.webp',
+    'tab-session-dark.webp',
     'home-adventure.webp',
+    'home-adventure-dark.webp',
     'home-atlas.webp',
+    'home-atlas-dark.webp',
+    'home-logo.webp',
+    'home-logo-dark.webp',
   ];
   for (const file of iconFiles) {
     const st = statSync(new URL(`../public/icons/mobile/${file}`, import.meta.url));
     assert.ok(st.size > 500 && st.size < 35 * 1024, `${file} size out of range: ${st.size}`);
   }
+
+  const tabBarSrc = readFileSync(new URL('../src/components/mobile/MobileTabBar.vue', import.meta.url), 'utf8');
+  assert.ok(!/border-top:\s*1px/i.test(tabBarSrc), 'MobileTabBar.vue must not render a 1px border-top divider line');
+  assert.match(tabBarSrc, /tab-log-dark\.webp/);
+  assert.match(tabBarSrc, /tab-book-dark\.webp/);
+  assert.match(tabBarSrc, /tab-session-dark\.webp/);
+
+  const homeSrc = readFileSync(new URL('../src/components/mobile/MobileHome.vue', import.meta.url), 'utf8');
+  assert.match(homeSrc, /home-logo-dark\.webp/);
+  assert.match(homeSrc, /home-atlas-dark\.webp/);
 
   const forbiddenSymbols = ['↶', '📖', '☀', '⤢', '⌂', '⌖', '🖼', '⏸', '▶', '⏱', '✦', '♥', '★', '△'];
   const mobileDir = new URL('../src/components/mobile/', import.meta.url);

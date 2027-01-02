@@ -5,6 +5,7 @@ import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { ENDING_TYPES, DIFFICULTY_PRESETS } from '@/core/sessionStore.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { formatBytes } from '@/core/mediaAssets.js';
+import SaveBackupSection from './SaveBackupSection.vue';
 
 const store = useGameStore();
 const mediaPack = useMediaPackStore();
@@ -315,11 +316,8 @@ const TRACKER_META = [
       </button>
     </section>
 
-    <!-- Backup Export / Import -->
-    <div class="row">
-      <button type="button" style="flex: 1" @click="store.exportBackup()">导出 JSON 存档</button>
-      <button type="button" style="flex: 1" @click="store.importBackup()">导入 JSON 存档</button>
-    </div>
+    <!-- Backup Export / Import (unified file + clipboard JSON) -->
+    <SaveBackupSection />
 
     <div v-if="store.currentLocId != null || session.ending" class="row" style="margin-top: 8px; justify-content: flex-end">
       <button type="button" class="ghost tiny" @click="store.openOpeningGuide(0)">回看开局参考（只读）</button>

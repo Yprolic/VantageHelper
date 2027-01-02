@@ -56,6 +56,15 @@ async function assertZeroFabOverlap(page, buttonSelector, label) {
   );
 }
 
+async function assertNoTabBarBorderTop(page, label) {
+  const bw = await page.evaluate(() => {
+    const bar = document.querySelector('.mobile-tab-bar');
+    if (!bar) return null;
+    return getComputedStyle(bar).borderTopWidth;
+  });
+  assert.equal(bw, '0px', `Expected zero border-top on .mobile-tab-bar at ${label}, got ${bw}`);
+}
+
 async function assertImagesLoaded(page, selector, label) {
   await page.waitForFunction(
     (sel) => {
@@ -130,15 +139,35 @@ try {
 
   await page.goto(baseUrl);
   await page.locator('[data-mobile-view="home"]').waitFor();
-  await assertImagesLoaded(page, '.mobile-home img', 'home icons');
-  await assertNoHorizontalOverflow(page, '390 home');
+  await assertImagesLoaded(page, '.mobile-home img', 'home icons warm');
+  await assertNoHorizontalOverflow(page, '390 home warm');
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#f3edde');
 
-  // Screenshot 1: Warm Home with active #646 adventure
-  step = '390 screenshot home';
-  await snapClean(page, 'android-live-home.png');
+  // Switch Home to Light theme -> verify transparent icons + Screenshot 1: android-v221-home-light.png
+  step = '390 screenshot home light';
+  await page.locator('.theme-seg button:text-is("亮")').click();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  await assertImagesLoaded(page, '.mobile-home img', 'home icons light');
+  const lightHomeSrcs = await page.locator('.mobile-home img').evaluateAll((els) => els.map((e) => e.getAttribute('src') || ''));
+  assert.ok(lightHomeSrcs.some((s) => s.includes('home-logo.webp')), `Expected home-logo.webp in light theme: ${lightHomeSrcs}`);
+  assert.ok(lightHomeSrcs.some((s) => s.includes('home-atlas.webp')), `Expected home-atlas.webp in light theme: ${lightHomeSrcs}`);
+  await snapClean(page, 'android-v221-home-light.png');
 
-  // 1) Browse Map + Search + BottomSheet (#646) + Screenshot 4 + Fullscreen + Back
+  // Switch Home to Dark theme -> verify dark-variant icons + Screenshot 2: android-v221-home-dark.png
+  step = '390 screenshot home dark';
+  await page.locator('.theme-seg button:text-is("暗")').click();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+  await assertImagesLoaded(page, '.mobile-home img', 'home icons dark');
+  const darkHomeSrcs = await page.locator('.mobile-home img').evaluateAll((els) => els.map((e) => e.getAttribute('src') || ''));
+  assert.ok(darkHomeSrcs.some((s) => s.includes('home-logo-dark.webp')), `Expected home-logo-dark.webp in dark theme: ${darkHomeSrcs}`);
+  assert.ok(darkHomeSrcs.some((s) => s.includes('home-atlas-dark.webp')), `Expected home-atlas-dark.webp in dark theme: ${darkHomeSrcs}`);
+  await snapClean(page, 'android-v221-home-dark.png');
+
+  // Restore Warm theme for main flow
+  await page.locator('.theme-seg button:text-is("暖")').click();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'warm');
+
+  // 1) Browse Map + Search + BottomSheet (#646) + Fullscreen + Back
   step = '390 browse-map';
   await page.locator('[data-testid="mobile-home-browse-map"]').click();
   await page.locator('[data-mobile-view="browse-map"]').waitFor();
@@ -148,8 +177,7 @@ try {
   await page.locator('[data-testid="browse-node-sheet"]').waitFor();
   await assertImagesLoaded(page, '[data-testid="browse-node-sheet"] img', 'browse sheet thumb');
   await assertNoHorizontalOverflow(page, '390 browse-sheet');
-  await page.waitForTimeout(380); // let map camera fly settle cleanly
-  await snapClean(page, 'android-live-browse-map.png');
+  await page.waitForTimeout(300);
 
   await page.locator('[data-testid="browse-open-fullscreen"]').click();
   await page.locator('.location-card-box.mode-large').waitFor();
@@ -164,31 +192,28 @@ try {
   await page.goBack();
   await page.locator('[data-mobile-view="home"]').waitFor();
 
-  // 2) Continue Active #646 Adventure -> Play Book Tab (Card + Atlas screenshots + collision checks)
+  // 2) Continue Active #646 Adventure -> Play Book Tab (Warm Screenshot 3 + Borderless TabBar + Fab Clearance)
   step = '390 play book card + collision check';
   await page.locator('[data-testid="mobile-home-continue"]').click();
   await page.locator('[data-mobile-view="play"]').waitFor();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
   await assertImagesLoaded(page, '[data-testid="play-card-showcase"] img', 'play card 646');
-  await assertImagesLoaded(page, '.mobile-tab-bar img', 'bottom tab icons');
+  await assertImagesLoaded(page, '.mobile-tab-bar img', 'bottom tab icons warm');
+  await assertNoTabBarBorderTop(page, '390 play warm');
   await assertNoHorizontalOverflow(page, '390 play book card');
   await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 play book utility strip');
 
   const upperBox = await page.locator('.upper-hero').boundingBox();
   assert.ok(upperBox && upperBox.height >= 400, `Upper hero too short: ${upperBox?.height}`);
 
-  // Screenshot 2: Warm Play Book Card View (#646)
-  await snapClean(page, 'android-live-play-warm.png');
+  // Screenshot 3: Warm Play Book Card View (#646, verifying zero border-top line on bottom bar)
+  await snapClean(page, 'android-v221-play-warm.png');
 
-  // Switch to In-Play Atlas View -> Screenshot 3
+  // Switch to In-Play Atlas View -> verify controls then return to card
   step = '390 play book atlas view';
   await page.locator('[data-testid="play-seg-map"]').click();
   await page.locator('[data-testid="play-atlas-showcase"] canvas.interactive').waitFor();
   await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 play map utility strip');
-  await page.waitForTimeout(380); // let atlas fly & render settle
-  await snapClean(page, 'android-live-play-map.png');
-
-  // Verify mode toggle inside in-play atlas then return to card
   await page.locator('[data-testid="play-atlas-mode-global"]').click();
   await page.locator('[data-testid="play-atlas-mode-session"]').click();
   await page.locator('[data-testid="play-seg-card"]').click();
@@ -224,9 +249,6 @@ try {
   await assertZeroFabOverlap(page, '.reader-thumb-dock button', '390 reader L2 dock');
   assert.equal(await page.locator('.prose-body').count(), 0);
 
-  // Screenshot 5: Warm Reader L2 (#148)
-  await snapClean(page, 'android-live-reader-l2.png');
-
   await page.locator('[data-testid="mobile-reveal-btn"]').click();
   await page.locator('[data-testid="mobile-reader-l3"]').waitFor();
   await page.locator('.prose-body').waitFor();
@@ -248,13 +270,32 @@ try {
   await page.goBack();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
 
-  // 6) Session Tab: Warm Screenshot 6 + Dark Comparison + T/M/H Steppers + Back Unwind
-  step = '390 session warm & dark';
+  // 6) Session Tab: Deep Save Backup Section (Screenshot 5) + Dark Play Tab Icons (Screenshot 4)
+  step = '390 session save section & dark play';
   await page.locator('[data-testid="mobile-tab-session"]').click();
   await page.locator('.mobile-session-tab').waitFor();
   await assertNoHorizontalOverflow(page, '390 session warm');
-  await snapClean(page, 'android-live-session-warm.png');
+  await assertNoTabBarBorderTop(page, '390 session warm');
 
+  // Scroll to deep-entry Save Backup Section and verify paste validation + preview
+  const saveSection = page.locator('[data-testid="save-backup-section"]');
+  await saveSection.scrollIntoViewIfNeeded();
+  await saveSection.waitFor();
+  await page.locator('[data-testid="save-open-paste"]').click();
+  await page.locator('[data-testid="save-paste-textarea"]').fill('{bad json');
+  await page.locator('[data-testid="save-paste-validate"]').click();
+  await page.locator('[data-testid="save-import-error"]').waitFor();
+  await page.locator('[data-testid="save-paste-textarea"]').fill(storageVal);
+  await page.locator('[data-testid="save-paste-validate"]').click();
+  await page.locator('[data-testid="save-import-preview"]').waitFor();
+
+  // Screenshot 5: Session deep "数据与存档管理" with live paste preview
+  await saveSection.scrollIntoViewIfNeeded();
+  await snapClean(page, 'android-v221-session-save.png');
+
+  // Close paste panel and test dark theme + tracker + Dark Play Book Screenshot 4
+  await page.locator('[data-testid="save-open-paste"]').click();
+  await page.locator('[data-testid="mobile-theme-dark"]').scrollIntoViewIfNeeded();
   await page.locator('[data-testid="mobile-theme-dark"]').click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#111b33');
@@ -262,14 +303,23 @@ try {
   await page.locator('[data-testid="mobile-tracker-time-inc"]').click();
   const afterTime = Number((await page.locator('[data-testid="mobile-tracker-time-val"]').textContent()).trim());
   assert.equal(afterTime, beforeTime + 1);
-  await snapClean(page, 'android-live-session-dark.png');
 
-  // Switch back to warm & verify layered back: Session -> Book -> Home
-  await page.locator('[data-testid="mobile-theme-warm"]').click();
-  await page.goBack();
+  // Switch back to Play Book tab in Dark theme -> verify *-dark.webp tab icons & zero border-top
+  await page.locator('[data-testid="mobile-tab-book"]').click();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
+  await assertImagesLoaded(page, '.mobile-tab-bar img', 'bottom tab icons dark');
+  const darkTabSrcs = await page.locator('.mobile-tab-bar img').evaluateAll((els) => els.map((e) => e.getAttribute('src') || ''));
+  assert.ok(darkTabSrcs.every((s) => s.includes('-dark.webp')), `Expected all dark tab icons to use -dark.webp: ${darkTabSrcs}`);
+  await assertNoTabBarBorderTop(page, '390 play dark');
+  await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 play dark utility strip');
+
+  // Screenshot 4: Dark Play Book Card View (#646, verifying seamless dark tab bar & icons)
+  await snapClean(page, 'android-v221-play-dark.png');
+
+  // Return to Home via back, restore Warm theme
   await page.goBack();
   await page.locator('[data-mobile-view="home"]').waitFor();
+  await page.locator('.theme-seg button:text-is("暖")').click();
 
   // 7) Also verify full 4-step Onboarding -> Dual-Dice Landing end-to-end
   step = '390 new adventure onboarding';
@@ -334,6 +384,8 @@ try {
 
     await p.locator('[data-testid="play-card-showcase"]').waitFor();
     await assertNoHorizontalOverflow(p, `360 ${theme} play book`);
+    await assertNoTabBarBorderTop(p, `360 ${theme} play book`);
+    await assertImagesLoaded(p, '.mobile-tab-bar img', `360 ${theme} tab icons`);
     await assertZeroFabOverlap(p, '.controller-deck .u-chip', `360 ${theme} play book utility strip`);
 
     const dpadRect = await p.locator('.dpad-shell').boundingBox();
@@ -367,17 +419,15 @@ try {
 
   if (SCREENSHOT_DIR) {
     for (const f of [
-      'android-live-home.png',
-      'android-live-play-warm.png',
-      'android-live-play-map.png',
-      'android-live-browse-map.png',
-      'android-live-reader-l2.png',
-      'android-live-session-warm.png',
-      'android-live-session-dark.png',
+      'android-v221-play-warm.png',
+      'android-v221-home-light.png',
+      'android-v221-home-dark.png',
+      'android-v221-play-dark.png',
+      'android-v221-session-save.png',
     ]) {
       assert.ok(existsSync(path.join(SCREENSHOT_DIR, f)), `Missing screenshot ${f}`);
     }
-    console.log('6 warm screenshots + 1 dark comparison saved to', SCREENSHOT_DIR);
+    console.log('5 v2.2.1 390x844 live screenshots saved to', SCREENSHOT_DIR);
   }
 } catch (e) {
   console.error('mobile smoke failed at step:', step, e);

@@ -8,7 +8,14 @@ import { Opening, openingId } from '../core/opening.js';
 import { Departure } from '../core/departure.js';
 import { skills } from '../core/art.js';
 import { getStampDef } from '../core/locationStamps.js';
-import { dataUrl, openPdfDocument, exportJsonFile, pickJsonFile } from '../platform/index.js';
+import { formatSaveFilename, validateAndSummarizeSaveJson } from '../core/saveBackup.js';
+import {
+  copyTextToClipboard,
+  dataUrl,
+  exportJsonFile,
+  openPdfDocument,
+  pickJsonFile,
+} from '../platform/index.js';
 import { useMediaPackStore } from './mediaPack.js';
 
 export const THEME_COLORS = {
@@ -880,34 +887,92 @@ export const useGameStore = defineStore('game', () => {
     toast('本局已归档');
   }
 
+  function getSaveJson() {
+    return sessionStore.exportJson();
+  }
+
+  function previewSaveImport(jsonText) {
+    return validateAndSummarizeSaveJson(jsonText, db.value);
+  }
+
+  function applySaveImport(jsonText) {
+    const check = validateAndSummarizeSaveJson(jsonText, db.value);
+    if (!check.valid) {
+      return { ok: false, error: check.error };
+    }
+    const prev = sessionStore.exportJson();
+    try {
+      sessionStore.importJson(check.normalizedJson);
+      if (!sessionStore.getActiveSession()) {
+        throw new Error('导入后未找到有效当前对局');
+      }
+      resetReader();
+      selectedNodeId.value = null;
+      routeTargetId.value = null;
+      cardExpandedId.value = null;
+      mode.value = 'session';
+      bump();
+      if (currentLocId.value != null) {
+        requestFly(currentLocId.value, 1, true);
+      }
+      toast(
+        `已导入 ${check.summary.sessionCount} 局存档（${check.summary.globalVisitedCount} 处历史已访地点）`,
+      );
+      return { ok: true, summary: check.summary };
+    } catch (err) {
+      sessionStore.importJson(prev);
+      bump();
+      return { ok: false, error: String(err?.message || '存档导入失败，已保留原存档') };
+    }
+  }
+
   async function exportBackup() {
-    const res = await exportJsonFile(sessionStore.exportJson(), `vantage-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    if (res?.saved) toast('存档已导出');
+    const filename = formatSaveFilename();
+    const res = await exportJsonFile(sessionStore.exportJson(), filename);
+    if (res?.cancelled) return res;
+    if (res?.saved) {
+      if (res.mode === 'android_app_dir' || res.mode === 'tauri_app_dir') {
+        toast(`存档已保存至：${res.path}`);
+      } else {
+        toast(`存档已导出：${filename}`);
+      }
+    }
+    return res;
+  }
+
+  async function copyBackupToClipboard() {
+    const ok = await copyTextToClipboard(sessionStore.exportJson());
+    if (ok) {
+      toast('已复制存档 JSON 到剪贴板，可直接发给其他设备粘贴导入');
+    } else {
+      toast('复制失败，请使用「导出文件」保存备份');
+    }
+    return ok;
+  }
+
+  async function pickBackupFileText() {
+    return pickJsonFile();
   }
 
   async function importBackup() {
     const text = await pickJsonFile();
-    if (!text) return;
-    if (!window.confirm('用备份替换本机对局和星图？')) return;
-    const prev = sessionStore.exportJson();
-    try {
-      sessionStore.importJson(text);
-      if (
-        !sessionStore.getActiveSession() ||
-        !sessionStore.state.sessions.every(
-          (s) => s.players?.length && s.timeline && s.visitedLocations.every((i) => i >= 8 && db.value.getLocation(i)),
-        )
-      ) {
-        throw new Error('invalid');
-      }
-      resetReader();
-      bump();
-      toast('存档导入成功');
-    } catch {
-      sessionStore.importJson(prev);
-      bump();
-      toast('备份无效，已保留原存档');
+    if (!text) return { ok: false, cancelled: true };
+    const check = previewSaveImport(text);
+    if (!check.valid) {
+      toast(`存档无效：${check.error}`);
+      return { ok: false, error: check.error };
     }
+    const { sessionCount, globalVisitedCount } = check.summary;
+    if (
+      !window.confirm(
+        `确认导入该存档？（共 ${sessionCount} 局记录、${globalVisitedCount} 处历史已访地点）将覆盖本机现有记录。`,
+      )
+    ) {
+      return { ok: false, cancelled: true };
+    }
+    const res = applySaveImport(text);
+    if (!res.ok) toast(res.error || '备份无效，已保留原存档');
+    return res;
   }
 
   function openPdf(bookCode, page = 1) {
@@ -1031,7 +1096,12 @@ export const useGameStore = defineStore('game', () => {
     getLocationStamp,
     setLocationStamp,
     finishCurrentSession,
+    getSaveJson,
+    previewSaveImport,
+    applySaveImport,
     exportBackup,
+    copyBackupToClipboard,
+    pickBackupFileText,
     importBackup,
     openPdf,
     searchMap,

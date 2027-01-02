@@ -131,6 +131,35 @@ async fn read_media_pack_asset_data_url<R: Runtime>(
 }
 
 #[tauri::command]
+fn export_save_json_to_app_dir<R: Runtime>(
+    app: AppHandle<R>,
+    filename: String,
+    content: String,
+) -> Result<String, String> {
+    let base = app_pack_base_dir(&app)?;
+    let backups_dir = base.join("backups");
+    fs::create_dir_all(&backups_dir)
+        .map_err(|e| format!("创建存档导出目录失败: {}", e))?;
+
+    let mut clean_name: String = filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+        .collect();
+    clean_name = clean_name.trim_matches('.').to_string();
+    if clean_name.is_empty() {
+        clean_name = "vantage-save.json".to_string();
+    }
+    if !clean_name.to_ascii_lowercase().ends_with(".json") {
+        clean_name.push_str(".json");
+    }
+
+    let dest = backups_dir.join(&clean_name);
+    fs::write(&dest, content.as_bytes())
+        .map_err(|e| format!("写入本地存档文件失败: {}", e))?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 fn open_media_pack_pdf<R: Runtime>(
     app: AppHandle<R>,
     rel_path: String,
@@ -268,6 +297,7 @@ pub fn run() {
             import_media_pack_dir,
             remove_media_pack,
             read_media_pack_asset_data_url,
+            export_save_json_to_app_dir,
             open_media_pack_pdf,
         ])
         .run(tauri::generate_context!())

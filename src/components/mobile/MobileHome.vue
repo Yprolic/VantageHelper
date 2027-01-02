@@ -11,9 +11,15 @@ const store = useGameStore();
 const mediaPack = useMediaPackStore();
 const mobile = useMobileShell(store, mediaPack);
 
-const brandIconUrl = dataUrl('icons/icon-192.png');
-const adventureIconUrl = dataUrl('icons/mobile/home-adventure.webp');
-const atlasIconUrl = dataUrl('icons/mobile/home-atlas.webp');
+const isDark = computed(() => store.theme === 'dark');
+const brandIconUrl = computed(() =>
+  dataUrl(isDark.value ? 'icons/mobile/home-logo-dark.webp' : 'icons/mobile/home-logo.webp'),
+);
+// Primary CTA card always uses a dark-teal / deep-ocean surface, so the luminous dark variant pops on all 3 themes
+const adventureIconUrl = computed(() => dataUrl('icons/mobile/home-adventure-dark.webp'));
+const atlasIconUrl = computed(() =>
+  dataUrl(isDark.value ? 'icons/mobile/home-atlas-dark.webp' : 'icons/mobile/home-atlas.webp'),
+);
 
 const elapsedText = ref('00:00:00');
 let clockTimer = null;
@@ -358,19 +364,24 @@ function pickSessionFromHistory(sessionId) {
 }
 
 .home-logo {
-  width: 76px;
-  height: 76px;
-  border-radius: 22px;
-  overflow: hidden;
-  border: 1.5px solid var(--border);
-  box-shadow: 0 10px 24px rgba(77, 60, 40, 0.14);
-  background: var(--card);
+  width: 82px;
+  height: 82px;
+  border-radius: 0;
+  overflow: visible;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  filter: drop-shadow(0 8px 16px rgba(77, 60, 40, 0.14));
+}
+
+:root[data-theme='dark'] .home-logo {
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
 }
 
 .home-logo img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -489,19 +500,20 @@ function pickSessionFromHistory(sessionId) {
 }
 
 .entry-ico {
-  width: 50px;
-  height: 50px;
-  border-radius: 14px;
-  overflow: hidden;
+  width: 48px;
+  height: 48px;
+  border-radius: 0;
+  overflow: visible;
   flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.14);
+  border: none;
+  box-shadow: none;
+  background: transparent;
 }
 
 .entry-ico img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -572,7 +584,7 @@ function pickSessionFromHistory(sessionId) {
   width: 100%;
   max-height: 76dvh;
   background: var(--card);
-  border-top: 1px solid var(--border);
+  border-top: none;
   border-top-left-radius: 22px;
   border-top-right-radius: 22px;
   padding: 10px 16px max(16px, env(safe-area-inset-bottom));
