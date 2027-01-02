@@ -357,6 +357,11 @@ test('12 theme-adaptive WebP mobile icons exist, stay lightweight, tab bar has n
   assert.match(homeSrc, /home-logo-dark\.webp/);
   assert.match(homeSrc, /home-atlas-dark\.webp/);
 
+  const playBookSrc = readFileSync(new URL('../src/components/mobile/MobilePlayBook.vue', import.meta.url), 'utf8');
+  assert.match(playBookSrc, /dpad-cross-svg/);
+  assert.ok(!playBookSrc.includes('dpad-cross-v'), 'D-Pad must use a single seamless SVG path, not overlapping divs');
+  assert.ok(!playBookSrc.includes('dpad-cross-h'), 'D-Pad must use a single seamless SVG path, not overlapping divs');
+
   const forbiddenSymbols = ['↶', '📖', '☀', '⤢', '⌂', '⌖', '🖼', '⏸', '▶', '⏱', '✦', '♥', '★', '△'];
   const mobileDir = new URL('../src/components/mobile/', import.meta.url);
   for (const name of readdirSync(mobileDir)) {

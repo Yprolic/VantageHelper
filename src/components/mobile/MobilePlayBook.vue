@@ -419,10 +419,14 @@ const readerHeaderTitle = computed(() => {
       <!-- Lower Compact Controller Deck: Refined A1 Handheld Split -->
       <section class="controller-deck" aria-label="掌机操作区">
         <div class="handheld-row">
-          <!-- Left: Unified Sculpted Gamepad D-Pad -->
+          <!-- Left: Unified Sculpted Gamepad D-Pad (single seamless SVG path, zero internal seam) -->
           <div class="dpad-shell" role="group" aria-label="四向移动十字键">
-            <div class="dpad-cross-v" aria-hidden="true" />
-            <div class="dpad-cross-h" aria-hidden="true" />
+            <svg class="dpad-cross-svg" viewBox="0 0 116 116" aria-hidden="true">
+              <path
+                class="dpad-cross-path"
+                d="M 48 0 H 68 A 12 12 0 0 1 80 12 V 32 A 4 4 0 0 0 84 36 H 104 A 12 12 0 0 1 116 48 V 68 A 12 12 0 0 1 104 80 H 84 A 4 4 0 0 0 80 84 V 104 A 12 12 0 0 1 68 116 H 48 A 12 12 0 0 1 36 104 V 84 A 4 4 0 0 0 32 80 H 12 A 12 12 0 0 1 0 68 V 48 A 12 12 0 0 1 12 36 H 32 A 4 4 0 0 0 36 32 V 12 A 12 12 0 0 1 48 0 Z"
+              />
+            </svg>
 
             <button
               type="button"
@@ -1308,30 +1312,25 @@ const readerHeaderTitle = computed(() => {
   border-color: rgba(162, 202, 250, 0.2);
 }
 
-.dpad-cross-v {
+.dpad-cross-svg {
   position: absolute;
-  left: calc((var(--dpad-size) - var(--dpad-arm)) / 2);
-  top: var(--dpad-inset);
-  width: var(--dpad-arm);
-  height: calc(var(--dpad-size) - var(--dpad-inset) * 2);
-  border-radius: 12px;
-  background: var(--dpad-body);
-  box-shadow:
-    0 5px 12px rgba(14, 68, 74, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  inset: var(--dpad-inset);
+  width: calc(100% - var(--dpad-inset) * 2);
+  height: calc(100% - var(--dpad-inset) * 2);
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 5px 10px rgba(14, 68, 74, 0.24));
 }
 
-.dpad-cross-h {
-  position: absolute;
-  top: calc((var(--dpad-size) - var(--dpad-arm)) / 2);
-  left: var(--dpad-inset);
-  width: calc(var(--dpad-size) - var(--dpad-inset) * 2);
-  height: var(--dpad-arm);
-  border-radius: 12px;
-  background: var(--dpad-body);
-  box-shadow:
-    0 5px 12px rgba(14, 68, 74, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+:root[data-theme='dark'] .dpad-cross-svg {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.42));
+}
+
+.dpad-cross-path {
+  fill: var(--dpad-body);
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1;
+  stroke-linejoin: round;
 }
 
 .dpad-pivot {
