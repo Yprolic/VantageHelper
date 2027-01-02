@@ -321,8 +321,25 @@ try {
   await page.locator('[data-mobile-view="home"]').waitFor();
   await page.locator('.theme-seg button:text-is("暖")').click();
 
-  // 7) Also verify full 4-step Onboarding -> Dual-Dice Landing end-to-end
-  step = '390 new adventure onboarding';
+  // 7) Verify draft-only onboarding: mid-flow cancel leaves localStorage 100% untouched,
+  //    then completing 4-step Onboarding -> Dual-Dice Landing creates 1 complete new session
+  step = '390 draft onboarding cancel leaves storage untouched';
+  const savedBeforeCancel = await page.evaluate((k) => localStorage.getItem(k), storageKey);
+  await page.locator('[data-testid="mobile-home-new-adventure"]').click();
+  await page.locator('[data-mobile-view="onboarding"]').waitFor();
+  await page.locator('[data-testid="ob-char-1439"]').click();
+  await page.locator('[data-testid="ob-next-step"]').click();
+  await page.locator('[data-testid="ob-diff-6"]').click();
+  await page.locator('[data-testid="ob-next-step"]').click();
+  await page.locator('[data-testid="ob-mission-die-0-1"]').click();
+  await page.locator('[data-testid="ob-mission-die-1-2"]').click();
+  await page.locator('[data-testid="ob-apply-mission"]').click();
+  await page.locator('[data-testid="ob-back-btn"]').click();
+  await page.locator('[data-mobile-view="home"]').waitFor();
+  const savedAfterCancel = await page.evaluate((k) => localStorage.getItem(k), storageKey);
+  assert.equal(savedAfterCancel, savedBeforeCancel, 'Canceling onboarding draft must not write to localStorage');
+
+  step = '390 new adventure onboarding complete landing';
   await page.locator('[data-testid="mobile-home-new-adventure"]').click();
   await page.locator('[data-mobile-view="onboarding"]').waitFor();
   await page.locator('[data-testid="ob-char-1435"]').click();
@@ -339,6 +356,8 @@ try {
   await page.locator('[data-testid="ob-confirm-landing"]').click();
   await page.locator('[data-testid="play-card-showcase"]').waitFor();
   await assertZeroFabOverlap(page, '.controller-deck .u-chip', '390 post-onboarding play book');
+  const savedAfterLand = await page.evaluate((k) => localStorage.getItem(k), storageKey);
+  assert.notEqual(savedAfterLand, savedBeforeCancel, 'Confirming landing must persist the new session');
 
   assert.deepEqual(errors, []);
   await ctx390.close();

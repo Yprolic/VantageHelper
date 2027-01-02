@@ -116,52 +116,127 @@ test('mobile shell navigation state machine: home -> onboarding -> play -> brows
   assert.equal(mobile.isMobile.value, true);
   assert.equal(mobile.mobileView.value, 'home');
 
-  // Fresh default session is blank & reusable -> startNewAdventure reuses it instead of duplicating
+  // Fresh default session is blank & reusable -> startNewAdventure keeps everything purely in-memory draft
   assert.equal(isReusableBlankSession(game.activeSession), true);
   const firstSessionId = game.activeSession.id;
+  const blankSnapshotBefore = localStorage.getItem('vantage_helper_state_v1');
+
   mobile.startNewAdventure();
   assert.equal(mobile.mobileView.value, 'onboarding');
   assert.equal(mobile.onboardingStep.value, 1);
+  assert.equal(mobile.onboardingMode.value, 'draft');
+  assert.ok(mobile.onboardingDraft.value);
   assert.equal(game.sessions.length, 1);
   assert.equal(game.activeSession.id, firstSessionId);
 
-  // Step 1 -> 2 -> 3 (mission) -> 4 (escape pod landing)
+  // Step 1 -> 2 -> 3 (mission) -> 4 (escape pod landing): ZERO writes to sessionStore/localStorage before confirm!
+  mobile.setDraftCharacter(1437);
   mobile.setOnboardingStep(2);
-  game.setDifficulty(5);
-  assert.equal(game.activeSession.difficultyValue, 5);
-
+  mobile.setDraftDifficulty(5);
   mobile.setOnboardingStep(3);
-  game.chooseOpeningDie(0, 0);
-  game.chooseOpeningDie(1, 1);
-  assert.ok(game.openingState.result);
-  game.applyOpeningMission(game.openingState.result);
-  assert.equal(game.activeSession.missionId, String(game.openingState.result));
+  mobile.chooseDraftMissionDie(0, 0);
+  mobile.chooseDraftMissionDie(1, 1);
+  mobile.applyDraftMission('1583');
+  assert.equal(localStorage.getItem('vantage_helper_state_v1'), blankSnapshotBefore);
+  assert.equal(game.activeSession.difficultyValue, 4);
+  assert.equal(game.activeSession.missionId, '');
 
+  // Confirm landing on step 4/4 -> atomically commits draft into first session & persists
   mobile.setOnboardingStep(4);
   mobile.selectOnboardingPod(2);
-  game.chooseOpeningDie(0, 0);
-  game.chooseOpeningDie(1, 1);
-  const landedId = game.openingState.result;
-  assert.ok(landedId >= 8);
-  game.confirmOpeningLanding();
-  game.cardExpandedId = null;
-  mobile.enterPlay({ tab: 'book', subView: 'card' });
+  mobile.chooseDraftLandingDie(0, 0);
+  mobile.chooseDraftLandingDie(1, 1);
+  const ev1 = mobile.commitOnboardingDraft();
+  assert.ok(ev1 && ev1.toLocId >= 8);
+  const landedId = ev1.toLocId;
 
   assert.equal(mobile.mobileView.value, 'play');
+  assert.equal(mobile.onboardingDraft.value, null);
   assert.equal(game.activeTab, 'book');
+  assert.equal(game.sessions.length, 1);
+  assert.equal(game.activeSession.id, firstSessionId);
   assert.equal(game.currentLocId, landedId);
+  assert.equal(game.activePlayer.characterId, 1437);
+  assert.equal(game.activeSession.difficultyValue, 5);
+  assert.equal(game.activePlayer.trackers.time, 5);
+  assert.equal(game.activeSession.missionId, '1583');
 
-  // Now active session has landed -> startNewAdventure from home creates a NEW session without overwriting
+  // Now active session has landed -> entering "新的冒险", editing draft, and backing out MUST leave
+  // sessions count, active session, and localStorage 100% unchanged!
   mobile.goHome();
   assert.equal(mobile.mobileView.value, 'home');
   assert.equal(isReusableBlankSession(game.activeSession), false);
+  const savedBeforeDraft = localStorage.getItem('vantage_helper_state_v1');
+
   mobile.startNewAdventure();
+  assert.equal(mobile.mobileView.value, 'onboarding');
+  assert.equal(game.sessions.length, 1);
+  assert.equal(game.activeSession.id, firstSessionId);
+  mobile.setDraftCharacter(1440);
+  mobile.setDraftDifficulty(6);
+  mobile.setDraftParty({ name: '草稿对局', players: [{ name: '测试A', characterId: 1440 }, { name: '测试B', characterId: 1436 }] });
+  mobile.chooseDraftMissionDie(0, 2);
+  mobile.chooseDraftMissionDie(1, 3);
+  mobile.applyDraftMission('1585');
+  mobile.selectOnboardingPod(4);
+  mobile.chooseDraftLandingDie(0, 1);
+  mobile.chooseDraftLandingDie(1, 2);
+
+  // Mid-flow exit via hardware back -> draft discarded, zero mutations!
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(mobile.mobileView.value, 'home');
+  assert.equal(mobile.onboardingDraft.value, null);
+  assert.equal(game.sessions.length, 1);
+  assert.equal(game.activeSession.id, firstSessionId);
+  assert.equal(localStorage.getItem('vantage_helper_state_v1'), savedBeforeDraft);
+
+  // Now complete a second adventure all the way to landing -> adds 1 complete session & persists
+  mobile.startNewAdventure({ name: '二周目冒险' });
+  mobile.setDraftCharacter(1438);
+  mobile.setDraftDifficulty(3);
+  mobile.applyDraftMission('1590');
+  mobile.selectOnboardingPod(3);
+  mobile.chooseDraftLandingDie(0, 0);
+  mobile.chooseDraftLandingDie(1, 2);
+  const ev2 = mobile.commitOnboardingDraft();
+  assert.ok(ev2 && ev2.toLocId >= 8);
   assert.equal(game.sessions.length, 2);
   assert.notEqual(game.activeSession.id, firstSessionId);
+  assert.equal(game.activeSession.name, '二周目冒险');
+  assert.equal(game.activeSession.difficultyValue, 3);
+  assert.equal(game.activePlayer.trackers.health, 3);
+  assert.equal(game.activePlayer.characterId, 1438);
+  assert.equal(game.activeSession.missionId, '1590');
+  assert.notEqual(localStorage.getItem('vantage_helper_state_v1'), savedBeforeDraft);
 
   // Switch back to first session and verify layered handleBack() priority
   game.switchSession(firstSessionId);
   mobile.enterPlay({ tab: 'book', subView: 'card' });
+
+  // Also verify "新建对局" from Session tab (forceNew + returnTo:'play') & readonly reference leave localStorage untouched on cancel
+  const savedBeforePlayNew = localStorage.getItem('vantage_helper_state_v1');
+  mobile.startNewAdventure({
+    name: '未落地对局',
+    difficultyValue: 6,
+    players: [{ name: 'P1', characterId: 1439 }],
+    returnTo: 'play',
+    forceNew: true,
+  });
+  assert.equal(mobile.mobileView.value, 'onboarding');
+  assert.equal(game.sessions.length, 2);
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(mobile.mobileView.value, 'play');
+  assert.equal(mobile.onboardingDraft.value, null);
+  assert.equal(game.sessions.length, 2);
+  assert.equal(game.activeSession.id, firstSessionId);
+  assert.equal(localStorage.getItem('vantage_helper_state_v1'), savedBeforePlayNew);
+
+  mobile.openOnboarding({ startStep: 1, returnTo: 'play', readonly: true });
+  assert.equal(mobile.onboardingMode.value, 'readonly');
+  assert.equal(mobile.onboardingDraft.value, null);
+  assert.equal(mobile.handleBack(), true);
+  assert.equal(mobile.mobileView.value, 'play');
+  assert.equal(localStorage.getItem('vantage_helper_state_v1'), savedBeforePlayNew);
 
   // Layer stack: Play -> Log tab -> Lookup sheet -> MediaPack modal -> Fullscreen Card
   mobile.switchPlayTab('log');

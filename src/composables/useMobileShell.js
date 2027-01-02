@@ -1,7 +1,36 @@
 import { ref, computed, watch } from 'vue';
 import { isAndroidRuntime } from '../platform/index.js';
+import { matchRoll } from '../core/opening.js';
 
 export const MOBILE_BREAKPOINT_QUERY = '(max-width: 768px)';
+
+export function createDefaultOnboardingDraft(overrides = {}) {
+  const diff = Number(overrides.difficultyValue) || 4;
+  const srcPlayers =
+    Array.isArray(overrides.players) && overrides.players.length > 0
+      ? overrides.players
+      : [{ name: 'Solo 玩家', characterId: 1435 }];
+  const players = srcPlayers.map((p, idx) => ({
+    name: String(p?.name || '').trim() || (srcPlayers.length === 1 ? 'Solo 玩家' : `玩家 ${idx + 1}`),
+    characterId:
+      p?.characterId !== undefined && p?.characterId !== ''
+        ? p.characterId === null
+          ? null
+          : Number(p.characterId)
+        : 1435 + (idx % 6),
+  }));
+  const pod = Number(overrides.pod);
+  return {
+    name: String(overrides.name || '').trim(),
+    difficultyValue: diff,
+    players,
+    missionId: String(overrides.missionId || '').trim(),
+    missionDice: [null, null],
+    pod: pod >= 2 && pod <= 7 ? pod : 2,
+    landingDice: [null, null],
+    reuseBlankSession: Boolean(overrides.reuseBlankSession),
+  };
+}
 
 /**
  * Pure helper to determine whether the Android portrait shell should be active.
@@ -69,6 +98,9 @@ export function createMobileShellController(store, mediaPack, env = {}) {
   const onboardingStep = ref(1);
   const onboardingPod = ref(2);
   const onboardingReturnTo = ref('home');
+  // Pure in-memory onboarding draft (NEVER touches sessionStore or localStorage until landing is confirmed)
+  const onboardingMode = ref('draft'); // 'draft' | 'readonly'
+  const onboardingDraft = ref(null);
 
   const isReaderActive = computed(() => {
     if (!store) return false;
@@ -100,8 +132,14 @@ export function createMobileShellController(store, mediaPack, env = {}) {
     if (store) store.cardExpandedId = null;
   }
 
+  function discardOnboardingDraft() {
+    onboardingDraft.value = null;
+    onboardingMode.value = 'draft';
+  }
+
   function goHome() {
     clearTransientOverlays();
+    discardOnboardingDraft();
     if (store) {
       store.resetReader();
       if (store.mode === 'browse') {
@@ -111,16 +149,32 @@ export function createMobileShellController(store, mediaPack, env = {}) {
     mobileView.value = 'home';
   }
 
-  function openOnboarding({ startStep = 1, pod = 2, returnTo = 'home' } = {}) {
+  function openOnboarding({ startStep = 1, pod = 2, returnTo = 'home', readonly = null } = {}) {
     clearTransientOverlays();
-    onboardingStep.value = startStep;
-    onboardingPod.value = pod >= 2 && pod <= 7 ? pod : 2;
+    const clampedPod = pod >= 2 && pod <= 7 ? pod : 2;
+    onboardingStep.value = Math.max(1, Math.min(4, Number(startStep) || 1));
+    onboardingPod.value = clampedPod;
     onboardingReturnTo.value = returnTo;
-    if (store) {
-      if (store.mode === 'browse') store.setMode('session');
-      if (startStep === 3) store.openOpeningGuide(0);
-      else if (startStep === 4) store.openOpeningGuide(onboardingPod.value);
-      else store.openOpeningGuide(0);
+    if (store && store.mode === 'browse') store.setMode('session');
+
+    const shouldBeReadonly =
+      readonly !== null
+        ? Boolean(readonly)
+        : Boolean(store && (store.currentLocId != null || store.activeSession?.status !== 'active'));
+
+    if (shouldBeReadonly) {
+      onboardingMode.value = 'readonly';
+      onboardingDraft.value = null;
+    } else {
+      onboardingMode.value = 'draft';
+      if (!onboardingDraft.value) {
+        onboardingDraft.value = createDefaultOnboardingDraft({
+          pod: clampedPod,
+          reuseBlankSession: isReusableBlankSession(store?.activeSession),
+        });
+      } else {
+        onboardingDraft.value.pod = clampedPod;
+      }
     }
     mobileView.value = 'onboarding';
   }
@@ -128,35 +182,100 @@ export function createMobileShellController(store, mediaPack, env = {}) {
   function setOnboardingStep(nextStep) {
     const clamped = Math.max(1, Math.min(4, Number(nextStep) || 1));
     onboardingStep.value = clamped;
-    if (store) {
-      if (clamped === 3) {
-        if (store.openingState.step !== 0) store.openOpeningGuide(0);
-      } else if (clamped === 4) {
-        if (store.openingState.step !== onboardingPod.value) {
-          store.openOpeningGuide(onboardingPod.value);
-        }
-      }
-    }
   }
 
   function selectOnboardingPod(podNum) {
     const clamped = Math.max(2, Math.min(7, Number(podNum) || 2));
     onboardingPod.value = clamped;
-    if (store) store.openOpeningGuide(clamped);
+    if (onboardingDraft.value) {
+      onboardingDraft.value.pod = clamped;
+      onboardingDraft.value.landingDice = [null, null];
+    }
   }
 
-  function startNewAdventure() {
+  /**
+   * Start a new adventure purely in-memory via `onboardingDraft`.
+   * Strictly NEVER calls `store.createNewSession()` or writes to `sessionStore` / `localStorage`
+   * until the player confirms landing on step 4/4 (or manual location).
+   */
+  function startNewAdventure(overrides = {}) {
     clearTransientOverlays();
-    if (store) {
-      if (store.mode === 'browse') store.setMode('session');
-      if (!isReusableBlankSession(store.activeSession)) {
-        store.createNewSession({
-          name: '',
-          players: [{ name: 'Solo 玩家', characterId: 1435 }],
-        });
-      }
+    if (store && store.mode === 'browse') store.setMode('session');
+    const reuseBlankSession = !overrides.forceNew && isReusableBlankSession(store?.activeSession);
+    const draft = createDefaultOnboardingDraft({
+      ...overrides,
+      reuseBlankSession,
+    });
+    onboardingDraft.value = draft;
+    onboardingMode.value = 'draft';
+    onboardingStep.value = 1;
+    onboardingPod.value = draft.pod;
+    onboardingReturnTo.value = overrides.returnTo || 'home';
+    mobileView.value = 'onboarding';
+  }
+
+  function setDraftCharacter(charId) {
+    if (!onboardingDraft.value || !onboardingDraft.value.players.length) return;
+    onboardingDraft.value.players[0].characterId =
+      charId != null && charId !== '' ? Number(charId) : null;
+  }
+
+  function setDraftDifficulty(val) {
+    if (!onboardingDraft.value) return;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 1) return;
+    onboardingDraft.value.difficultyValue = n;
+  }
+
+  function setDraftParty({ name = '', players = [] } = {}) {
+    if (!onboardingDraft.value) return;
+    onboardingDraft.value.name = String(name || '').trim();
+    if (Array.isArray(players) && players.length > 0) {
+      onboardingDraft.value.players = players.map((p, idx) => ({
+        name: String(p?.name || '').trim() || (players.length === 1 ? 'Solo 玩家' : `玩家 ${idx + 1}`),
+        characterId:
+          p?.characterId != null && p.characterId !== '' ? Number(p.characterId) : null,
+      }));
     }
-    openOnboarding({ startStep: 1, pod: 2, returnTo: 'home' });
+  }
+
+  function chooseDraftMissionDie(index, faceVal) {
+    if (!onboardingDraft.value) return;
+    if ((index === 0 || index === 1) && Number.isInteger(faceVal) && faceVal >= 0 && faceVal < 6) {
+      const next = [...onboardingDraft.value.missionDice];
+      next[index] = faceVal;
+      onboardingDraft.value.missionDice = next;
+    }
+  }
+
+  function applyDraftMission(missionId) {
+    if (!onboardingDraft.value || !missionId) return;
+    onboardingDraft.value.missionId = String(missionId).trim();
+    store?.toast?.(`已登记初始使命 #${missionId}`);
+  }
+
+  function chooseDraftLandingDie(index, faceVal) {
+    if (!onboardingDraft.value) return;
+    if ((index === 0 || index === 1) && Number.isInteger(faceVal) && faceVal >= 0 && faceVal < 6) {
+      const next = [...onboardingDraft.value.landingDice];
+      next[index] = faceVal;
+      onboardingDraft.value.landingDice = next;
+    }
+  }
+
+  function commitOnboardingDraft(locId = null, reason = 'opening_landing') {
+    if (!store || !onboardingDraft.value) return null;
+    const targetId =
+      locId != null
+        ? Number(locId)
+        : matchRoll(onboardingDraft.value.pod, ...onboardingDraft.value.landingDice);
+    if (!targetId) return null;
+    const ev = store.commitSessionDraft(onboardingDraft.value, targetId, reason);
+    if (!ev) return null;
+    discardOnboardingDraft();
+    store.cardExpandedId = null;
+    enterPlay({ tab: 'book', subView: 'card' });
+    return ev;
   }
 
   function continueAdventure() {
@@ -169,12 +288,13 @@ export function createMobileShellController(store, mediaPack, env = {}) {
     if (store.currentLocId != null) {
       enterPlay({ tab: 'book', subView: 'card' });
     } else {
-      openOnboarding({ startStep: 1, pod: 2, returnTo: 'home' });
+      startNewAdventure({ returnTo: 'home' });
     }
   }
 
   function openBrowseMap() {
     clearTransientOverlays();
+    discardOnboardingDraft();
     if (store) {
       store.setMode('browse');
       store.selectedNodeId = null;
@@ -185,6 +305,7 @@ export function createMobileShellController(store, mediaPack, env = {}) {
 
   function enterPlay({ tab = 'book', subView = 'card' } = {}) {
     clearTransientOverlays();
+    discardOnboardingDraft();
     if (store) {
       if (store.mode === 'browse') store.setMode('session');
       if (store.openingState?.step !== null) store.resetReader();
@@ -374,6 +495,8 @@ export function createMobileShellController(store, mediaPack, env = {}) {
     onboardingStep,
     onboardingPod,
     onboardingReturnTo,
+    onboardingMode,
+    onboardingDraft,
     isReaderActive,
     navDepth,
     goHome,
@@ -381,6 +504,14 @@ export function createMobileShellController(store, mediaPack, env = {}) {
     setOnboardingStep,
     selectOnboardingPod,
     startNewAdventure,
+    setDraftCharacter,
+    setDraftDifficulty,
+    setDraftParty,
+    chooseDraftMissionDie,
+    applyDraftMission,
+    chooseDraftLandingDie,
+    discardOnboardingDraft,
+    commitOnboardingDraft,
     continueAdventure,
     openBrowseMap,
     enterPlay,

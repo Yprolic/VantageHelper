@@ -54,17 +54,20 @@ function syncNewPlayers(count) {
 }
 
 function submitNewSession() {
-  store.createNewSession({
+  // Keep new session strictly in-memory draft until landing is confirmed in MobileOnboarding
+  const draftPayload = {
     name: newTitle.value.trim(),
     difficultyValue: Number(newDifficulty.value),
     players: newPlayers.value.map((p) => ({
       name: p.name.trim() || '玩家',
       characterId: p.characterId ? Number(p.characterId) : null,
     })),
-  });
+    returnTo: 'play',
+    forceNew: true,
+  };
   mobile.newSessionModalOpen.value = false;
   newTitle.value = '';
-  mobile.openOnboarding({ startStep: 1, returnTo: 'home' });
+  mobile.startNewAdventure(draftPayload);
 }
 
 const missionInput = ref('');
@@ -419,7 +422,7 @@ const TRACKER_META = [
         v-if="store.currentLocId != null || session.ending"
         type="button"
         class="ghost touch-btn full"
-        @click="mobile.openOnboarding({ startStep: 1, returnTo: 'play' })"
+        @click="mobile.openOnboarding({ startStep: 1, returnTo: 'play', readonly: true })"
       >
         回看开局参考（只读）
       </button>

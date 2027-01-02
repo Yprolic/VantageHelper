@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed } from 'vue';
 import { useGameStore } from '@/stores/game.js';
 import { useMediaPackStore } from '@/stores/mediaPack.js';
 import { useMobileShell } from '@/composables/useMobileShell.js';
 import { formatLocNumber } from '@/core/dataStore.js';
 import { DIFFICULTY_PRESETS } from '@/core/sessionStore.js';
+import { matchRoll } from '@/core/opening.js';
 import { skills, verbs, SKILL_PATHS } from '@/core/art.js';
 import MobileIcon from './MobileIcon.vue';
 
@@ -14,15 +15,43 @@ const mobile = useMobileShell(store, mediaPack);
 
 const step = computed(() => mobile.onboardingStep.value);
 const pod = computed(() => mobile.onboardingPod.value);
-const op = computed(() => store.openingState);
-const dice = computed(() => op.value.dice);
-const result = computed(() => op.value.result);
+const draft = computed(() => mobile.onboardingDraft.value);
+const isReadOnlyRef = computed(
+  () => mobile.onboardingMode.value === 'readonly' || !draft.value,
+);
+
+// Local transient dice state used ONLY in read-only reference mode (zero store/localStorage writes)
+const readonlyMissionDice = ref([null, null]);
+const readonlyLandingDice = ref([null, null]);
+
+const dice = computed(() => {
+  if (isReadOnlyRef.value) {
+    return step.value === 4 ? readonlyLandingDice.value : readonlyMissionDice.value;
+  }
+  return step.value === 4 ? draft.value.landingDice : draft.value.missionDice;
+});
+
+const result = computed(() => {
+  const rollStep = step.value === 4 ? pod.value : 0;
+  return matchRoll(rollStep, dice.value[0], dice.value[1]);
+});
+
 const isDoubles = computed(() => Boolean(result.value && dice.value[0] === dice.value[1]));
 
-const activeDifficulty = computed(() => store.activeSession?.difficultyValue || 4);
-const currentCharId = computed(() => store.activePlayer?.characterId || null);
-const isReadOnlyRef = computed(
-  () => store.currentLocId != null || store.activeSession?.status !== 'active',
+const activeDifficulty = computed(() =>
+  isReadOnlyRef.value
+    ? store.activeSession?.difficultyValue || 4
+    : draft.value.difficultyValue || 4,
+);
+const currentCharId = computed(() =>
+  isReadOnlyRef.value
+    ? store.activePlayer?.characterId || null
+    : draft.value.players?.[0]?.characterId ?? null,
+);
+const draftPlayerCount = computed(() =>
+  isReadOnlyRef.value
+    ? store.activeSession?.players?.length || 1
+    : draft.value.players?.length || 1,
 );
 
 const CHARACTER_SKILLS = {
@@ -45,9 +74,13 @@ const selectedCharacter = computed(() =>
   store.characters.find((c) => Number(c.id) === Number(currentCharId.value)) || null,
 );
 
-const missionApplied = computed(
-  () => Boolean(result.value && String(store.activeSession?.missionId || '') === String(result.value)),
-);
+const missionApplied = computed(() => {
+  if (!result.value) return false;
+  const activeMission = isReadOnlyRef.value
+    ? store.activeSession?.missionId || ''
+    : draft.value.missionId || '';
+  return String(activeMission) === String(result.value);
+});
 
 const showPartyEditor = ref(false);
 const partyName = ref('');
@@ -55,12 +88,12 @@ const partyCount = ref(1);
 const partyPlayers = ref([{ name: 'Solo 玩家', characterId: 1435 }]);
 
 function openPartyEditor() {
-  const s = store.activeSession;
-  partyName.value = s?.name || '';
-  partyCount.value = s?.players?.length || 1;
-  partyPlayers.value = (s?.players || [{ name: 'Solo 玩家', characterId: 1435 }]).map((p) => ({
+  if (isReadOnlyRef.value || !draft.value) return;
+  partyName.value = draft.value.name || '';
+  partyCount.value = draft.value.players?.length || 1;
+  partyPlayers.value = (draft.value.players || [{ name: 'Solo 玩家', characterId: 1435 }]).map((p) => ({
     name: p.name,
-    characterId: p.characterId || 1435,
+    characterId: p.characterId ?? 1435,
   }));
   showPartyEditor.value = !showPartyEditor.value;
 }
@@ -81,50 +114,78 @@ function updatePartyCount(next) {
 }
 
 function applyPartyConfig() {
-  const s = store.activeSession;
-  if (!s || isReadOnlyRef.value) {
+  if (isReadOnlyRef.value || !draft.value) {
     showPartyEditor.value = false;
     return;
   }
-  if (partyCount.value === s.players.length) {
-    if (partyName.value.trim()) s.name = partyName.value.trim();
-    partyPlayers.value.forEach((p, idx) => {
-      if (s.players[idx]) {
-        s.players[idx].name = p.name.trim() || `玩家 ${idx + 1}`;
-        s.players[idx].characterId = p.characterId ? Number(p.characterId) : null;
-      }
-    });
-    store.sessionStore._save();
-    store.toast('已更新对局人数与角色配置');
-  } else {
-    store.createNewSession({
-      name: partyName.value.trim(),
-      difficultyValue: activeDifficulty.value,
-      players: partyPlayers.value.map((p) => ({
-        name: p.name.trim() || '玩家',
-        characterId: p.characterId ? Number(p.characterId) : null,
-      })),
-    });
-    store.openOpeningGuide(0);
-  }
+  // Purely in-memory draft update (zero sessionStore / localStorage writes until landing)
+  mobile.setDraftParty({
+    name: partyName.value.trim(),
+    players: partyPlayers.value.map((p, idx) => ({
+      name: p.name.trim() || (partyPlayers.value.length === 1 ? 'Solo 玩家' : `玩家 ${idx + 1}`),
+      characterId: p.characterId ? Number(p.characterId) : null,
+    })),
+  });
+  store.toast('已暂存对局人数与角色配置');
   showPartyEditor.value = false;
+}
+
+function pickCharacter(charId) {
+  if (isReadOnlyRef.value) return;
+  mobile.setDraftCharacter(charId);
+}
+
+function pickDifficulty(val) {
+  if (isReadOnlyRef.value) return;
+  mobile.setDraftDifficulty(val);
+}
+
+function pickMissionDie(idx, faceVal) {
+  if (isReadOnlyRef.value) {
+    const next = [...readonlyMissionDice.value];
+    next[idx] = faceVal;
+    readonlyMissionDice.value = next;
+    return;
+  }
+  mobile.chooseDraftMissionDie(idx, faceVal);
+}
+
+function pickLandingDie(idx, faceVal) {
+  if (isReadOnlyRef.value) {
+    const next = [...readonlyLandingDice.value];
+    next[idx] = faceVal;
+    readonlyLandingDice.value = next;
+    return;
+  }
+  mobile.chooseDraftLandingDie(idx, faceVal);
+}
+
+function selectPod(podNum) {
+  mobile.selectOnboardingPod(podNum);
+  if (isReadOnlyRef.value) {
+    readonlyLandingDice.value = [null, null];
+  }
+}
+
+function applyMissionResult() {
+  if (isReadOnlyRef.value || !result.value) return;
+  mobile.applyDraftMission(result.value);
 }
 
 const showManualLocate = ref(false);
 const manualLocInput = ref('');
 
 function submitManualLocate() {
+  if (isReadOnlyRef.value) return;
   const num = Number(manualLocInput.value.trim());
   if (!Number.isInteger(num) || num < 8) {
     store.toast('请输入有效地点编号');
     return;
   }
-  const ev = store.moveToLocation(num, { reason: 'manual_set' });
+  const ev = mobile.commitOnboardingDraft(num, 'manual_set');
   if (ev) {
     manualLocInput.value = '';
     showManualLocate.value = false;
-    store.cardExpandedId = null;
-    mobile.enterPlay({ tab: 'book', subView: 'card' });
   }
 }
 
@@ -133,11 +194,8 @@ function handleConfirmLanding() {
     mobile.enterPlay({ tab: 'book', subView: 'card' });
     return;
   }
-  store.confirmOpeningLanding();
-  if (store.currentLocId != null) {
-    store.cardExpandedId = null;
-    mobile.enterPlay({ tab: 'book', subView: 'card' });
-  }
+  if (!result.value) return;
+  mobile.commitOnboardingDraft(result.value, 'opening_landing');
 }
 
 function handleBackTop() {
@@ -147,18 +205,6 @@ function handleBackTop() {
     mobile.goHome();
   }
 }
-
-watch(
-  step,
-  (s) => {
-    if (s === 3 && store.openingState.step !== 0) {
-      store.openOpeningGuide(0);
-    } else if (s === 4 && store.openingState.step !== pod.value) {
-      store.openOpeningGuide(pod.value);
-    }
-  },
-  { immediate: true },
-);
 </script>
 
 <template>
@@ -208,7 +254,7 @@ watch(
         <div v-if="!isReadOnlyRef" class="party-toggle-wrap">
           <button type="button" class="party-pill" @click="openPartyEditor">
             <span>
-              {{ store.activeSession?.players?.length > 1 ? `${store.activeSession.players.length} 人合作` : 'Solo 单人' }}
+              {{ draftPlayerCount > 1 ? `${draftPlayerCount} 人合作` : 'Solo 单人' }}
               · 改名 / 切换人数
             </span>
             <MobileIcon :name="showPartyEditor ? 'chevron-up' : 'chevron-down'" :size="14" />
@@ -270,7 +316,7 @@ watch(
             class="mission-apply-btn"
             :class="{ applied: missionApplied }"
             data-testid="ob-apply-mission"
-            @click="store.applyOpeningMission(result)"
+            @click="applyMissionResult()"
           >
             {{ missionApplied ? `已设为本局使命 #${result}` : `设为本局使命 #${result}` }}
           </button>
@@ -287,7 +333,7 @@ watch(
             class="pod-pill"
             :class="['sk-' + skills[i], { on: pod === i + 2 }]"
             :data-testid="`ob-pod-${i + 2}`"
-            @click="mobile.selectOnboardingPod(i + 2)"
+            @click="selectPod(i + 2)"
           >
             <strong>{{ formatLocNumber(i + 2) }}</strong>
             <span>{{ v }}</span>
@@ -342,7 +388,8 @@ watch(
             class="char-tile"
             :class="{ selected: Number(currentCharId) === Number(ch.id) }"
             :data-testid="`ob-char-${ch.id}`"
-            @click="store.setCharacter(ch.id)"
+            :disabled="isReadOnlyRef"
+            @click="pickCharacter(ch.id)"
           >
             <span class="char-dot" :style="{ background: CHARACTER_SKILLS[ch.id]?.color || 'var(--ink)' }" />
             <div class="char-info">
@@ -373,7 +420,8 @@ watch(
             class="diff-tile"
             :class="{ on: activeDifficulty === d.value }"
             :data-testid="`ob-diff-${d.value}`"
-            @click="store.setDifficulty(d.value)"
+            :disabled="isReadOnlyRef"
+            @click="pickDifficulty(d.value)"
           >
             <strong>{{ d.value }}</strong>
             <span>{{ d.label.replace(/\s*\(\d+.*?\)/, '') }}</span>
@@ -408,7 +456,7 @@ watch(
               class="die-chip"
               :class="['sk-' + skills[j], { picked: val === j }]"
               :data-testid="`ob-mission-die-${idx}-${j}`"
-              @click="store.chooseOpeningDie(idx, j)"
+              @click="pickMissionDie(idx, j)"
             >
               <svg viewBox="0 0 24 24" class="sk-svg"><path :d="SKILL_PATHS[j]" /></svg>
               <span>{{ v }}</span>
@@ -444,7 +492,7 @@ watch(
               class="die-chip"
               :class="['sk-' + skills[j], { picked: val === j }]"
               :data-testid="`ob-land-die-${idx}-${j}`"
-              @click="store.chooseOpeningDie(idx, j)"
+              @click="pickLandingDie(idx, j)"
             >
               <svg viewBox="0 0 24 24" class="sk-svg"><path :d="SKILL_PATHS[j]" /></svg>
               <span>{{ v }}</span>

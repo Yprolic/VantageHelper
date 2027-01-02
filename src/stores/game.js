@@ -739,6 +739,78 @@ export const useGameStore = defineStore('game', () => {
     toast('已创建新对局');
   }
 
+  /**
+   * Atomically commit a transient onboarding draft into sessionStore & localStorage
+   * ONLY at the moment the player confirms landing (dual-dice landing or manual location).
+   * Never touches sessionStore or localStorage before this call.
+   */
+  function commitSessionDraft(draft, landingLocId, reason = 'opening_landing') {
+    const numId = Number(landingLocId);
+    if (!Number.isInteger(numId) || numId < 8 || !db.value?.getLocation(numId)) {
+      toast('请核对已抵达的地点编号');
+      return null;
+    }
+    const diff = Number(draft?.difficultyValue) || 4;
+    const rawPlayers =
+      Array.isArray(draft?.players) && draft.players.length > 0
+        ? draft.players
+        : [{ name: 'Solo 玩家', characterId: 1435 }];
+    const playersSpec = rawPlayers.map((p, idx) => ({
+      name: String(p?.name || '').trim() || (rawPlayers.length === 1 ? 'Solo 玩家' : `玩家 ${idx + 1}`),
+      characterId: p?.characterId != null && p.characterId !== '' ? Number(p.characterId) : null,
+      startLocation: null,
+    }));
+    const draftName = String(draft?.name || '').trim();
+    const draftMission = String(draft?.missionId || '').trim();
+
+    const cur = sessionStore.getActiveSession();
+    const canReuseBlank = Boolean(
+      draft?.reuseBlankSession &&
+        cur &&
+        cur.status === 'active' &&
+        !cur.ending &&
+        (!cur.visitedLocations || cur.visitedLocations.length === 0) &&
+        (!cur.timeline || cur.timeline.length === 0) &&
+        (!cur.players || cur.players.every((p) => p.currentLocation == null)),
+    );
+
+    if (canReuseBlank) {
+      if (draftName) cur.name = draftName;
+      cur.difficultyValue = diff;
+      cur.missionId = draftMission;
+      const existingFirstId = cur.players?.[0]?.id;
+      cur.players = playersSpec.map((p, idx) => ({
+        id: idx === 0 && existingFirstId ? existingFirstId : `p_${Date.now().toString(36)}_${idx}`,
+        name: p.name,
+        characterId: p.characterId,
+        currentLocation: null,
+        trackers: { time: diff, morale: diff, health: diff },
+        cards: { grid: [], reserve: [], supply: [] },
+        cardBoosts: {},
+      }));
+      cur.activePlayerId = cur.players[0].id;
+      cur.timerRunning = true;
+      cur.timerStartedAt = Date.now();
+      cur.elapsedSec = 0;
+      cur.updatedAt = Date.now();
+    } else {
+      sessionStore.createSession({
+        name: draftName,
+        missionId: draftMission,
+        difficultyValue: diff,
+        players: playersSpec,
+      });
+    }
+
+    const ev = sessionStore.movePlayerTo(numId, {
+      reason: reason === 'manual_set' ? 'manual_set' : 'opening_landing',
+    });
+    if (!ev) return null;
+    mode.value = 'session';
+    finishMove(ev);
+    return ev;
+  }
+
   function switchSession(id) {
     sessionStore.setActiveSession(id);
     resetReader();
@@ -1077,6 +1149,7 @@ export const useGameStore = defineStore('game', () => {
     reopenHistoryEntry,
     undoLastEvent,
     createNewSession,
+    commitSessionDraft,
     switchSession,
     switchPlayer,
     setCharacter,

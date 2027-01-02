@@ -588,7 +588,7 @@ const readerHeaderTitle = computed(() => {
             class="ref-opening-btn"
             @click="
               mobile.closeLookupSheet();
-              mobile.openOnboarding({ startStep: 1, returnTo: 'play' });
+              mobile.openOnboarding({ startStep: 1, returnTo: 'play', readonly: true });
             "
           >
             回看开局参考（只读）
